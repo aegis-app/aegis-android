@@ -14,6 +14,8 @@ import jp.aegis.client.demo.Demo
 import jp.aegis.client.diag.Diagnose
 import jp.aegis.client.a2s.reconnectBackoffMs
 import jp.aegis.client.a2s.scaleLabel
+import jp.aegis.client.a2s.tsunamiGradeLabel
+import jp.aegis.client.a2s.tsunamiKindLabel
 import jp.aegis.client.json.MiniJson
 import jp.aegis.client.news.News
 import jp.aegis.client.news.NewsItem
@@ -147,6 +149,46 @@ fun main() {
         eq("action light", "揺れに注意してください。", DisplayText.eewActionText(30, false))
         eq("action unknown warn", "強い揺れに備え、頭を守り安全な場所へ移動してください。", DisplayText.eewActionText(-1, true))
         eq("action unknown forecast", "揺れに注意してください。", DisplayText.eewActionText(-1, false))
+    }
+
+    // ----------------------------------------
+    // 🌊 津波ラベル表 (Aegis Bot の正典文言、全値列挙)
+    // ----------------------------------------
+    run {
+        // 📌 grade の閉じた語彙 5 値 (A.A.S)。文言は Bot の
+        // tsunamiGradeLabel と同一で、Unknown は中立な「津波情報」
+        eq("grade MajorWarning", "大津波警報", tsunamiGradeLabel("MajorWarning"))
+        eq("grade Warning", "津波警報", tsunamiGradeLabel("Warning"))
+        eq("grade Watch", "津波注意報", tsunamiGradeLabel("Watch"))
+        eq("grade Forecast", "津波情報", tsunamiGradeLabel("Forecast"))
+        eq("grade Unknown", "津波情報", tsunamiGradeLabel("Unknown"))
+        eq("grade out-of-table", "津波情報", tsunamiGradeLabel("SomethingNew"))
+        eq("grade empty", "津波情報", tsunamiGradeLabel(""))
+        // 📌 tsunamiKind の閉じた語彙 7 値。文言は Bot の
+        // TSUNAMI_KIND_TEXTS (文の形) と同一
+        eq("kind None", "津波の心配はありません", tsunamiKindLabel("None"))
+        eq("kind NonEffective", "若干の海面変動が予想されますが、津波被害の心配はありません", tsunamiKindLabel("NonEffective"))
+        eq("kind Forecast", "若干の海面変動の可能性があります", tsunamiKindLabel("Forecast"))
+        eq("kind Advisory", "津波注意報が発表されています", tsunamiKindLabel("Advisory"))
+        eq("kind Warning", "津波警報が発表されています", tsunamiKindLabel("Warning"))
+        eq("kind Checking", "調査中", tsunamiKindLabel("Checking"))
+        eq("kind Unknown", "調査中", tsunamiKindLabel("Unknown"))
+        eq("kind Unknown foreign", "情報なし", tsunamiKindLabel("Unknown", foreign = true))
+        eq("kind out-of-table", "調査中", tsunamiKindLabel("SomethingNew"))
+        // 📌 本文では grade の生文字列 (英語) を出さない
+        val tJson = """
+            {"kind":"tsunami","key":"552:TSU2","updatedAt":"2026-11-26T03:00:10.000Z",
+             "receivedAt":"2026-11-26T03:00:10.000Z","time":"2026/11/26 12:00:00","cancelled":false,
+             "grade":"Warning","areas":[{"name":"茨城県","grade":"Warning","maxHeightLabel":"1m",
+             "maxHeightValue":1.0,"arrivalLabel":"12:40","firstHeightCondition":""}]}
+        """.trimIndent()
+        val t = A2sParse.eventFromJsonString(tJson)!!
+        check("tsunami body uses grade label", DisplayText.body(t).contains("茨城県 津波警報"))
+        check("tsunami body never leaks raw grade", !DisplayText.body(t).contains("Warning"))
+        eq("tsunami title uses grade label", "🌊 津波警報", DisplayText.title(t))
+        // 📌 地震本文に津波の見通しの行が出る (ラベル表経由)
+        val q = A2sParse.eventFromJsonString(quakeJson("2026-11-26T03:00:10.000Z"))!!
+        check("quake body has tsunami kind line", DisplayText.body(q).contains("津波: 調査中"))
     }
 
     // ----------------------------------------

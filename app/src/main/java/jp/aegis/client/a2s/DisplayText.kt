@@ -12,7 +12,7 @@ object DisplayText {
         "quake" -> "🌍 地震 " + (ev.quake?.hypocenter ?: "") +
             " 最大震度 " + scaleLabel(ev.quake?.maxScale ?: -1)
         "eew" -> eewTitle(ev.eew)
-        "tsunami" -> if (ev.tsunami?.cancelled == true) "🌊 津波情報 (解除)" else "🌊 津波情報"
+        "tsunami" -> if (ev.tsunami?.cancelled == true) "🌊 津波情報 (解除)" else "🌊 " + tsunamiGradeLabel(ev.tsunami?.grade ?: "")
         "warning" -> "⚠️ " + (ev.warning?.prefName ?: "") + " " + (ev.warning?.areaName ?: "") +
             " 警報・注意報"
         "typhoon" -> "🌀 台風 " + (ev.typhoon?.name ?: "")
@@ -53,6 +53,7 @@ object DisplayText {
                 else -> "約" + q.depthKm + "km"
             }
         ).append('\n')
+        sb.append("津波: ").append(tsunamiKindLabel(q.tsunamiKind, q.foreign)).append('\n')
         if (q.tsunamiText.isNotEmpty()) sb.append(q.tsunamiText).append('\n')
         // 🗾 県別の最大震度 (地域点があればそちらを優先し、無ければ prefScales)
         val areaPoints = q.points.filter { it.isArea }
@@ -137,7 +138,8 @@ object DisplayText {
         val sb = StringBuilder()
         for (a in t.areas) {
             sb.append(a.name)
-            if (a.grade.isNotEmpty()) sb.append(" ").append(a.grade)
+            // 📌 grade はハブの生文字列 (英語) を出さずラベル表を通す
+            if (a.grade.isNotEmpty()) sb.append(" ").append(tsunamiGradeLabel(a.grade))
             val height = a.maxHeightLabel ?: a.maxHeightValue?.let { "予想 " + trimNum(it) + "m" }
             if (height != null) sb.append(" / ").append(height)
             if (a.arrivalLabel != null) sb.append(" / 到達 ").append(a.arrivalLabel)

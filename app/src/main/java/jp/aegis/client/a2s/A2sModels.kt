@@ -174,6 +174,39 @@ fun kindLabel(kind: String): String = when (kind) {
     else -> kind
 }
 
+// ========================================
+// 🌊 津波のラベル表
+// ========================================
+// 📝 文言の正は Aegis Bot の表 (aegis-bot src/scale.ts の
+// TSUNAMI_KIND_TEXTS と src/embeds/tsunami.ts の tsunamiGradeLabel)。
+// Aegis 系全体統一・段階 1 で Bot 文言へ統一した。A.A.S の語彙は
+// 閉じている (tsunamiKind 7 値 / grade 5 値) が、表に無い値は生の
+// 英語を出さず中立な文言へ倒す
+
+// 🌊 津波グレードの表示名 (Bot の tsunamiGradeLabel と同一)。
+// Unknown・表に無い値は「津波情報」
+fun tsunamiGradeLabel(grade: String): String = when (grade) {
+    "MajorWarning" -> "大津波警報"
+    "Warning" -> "津波警報"
+    "Watch" -> "津波注意報"
+    else -> "津波情報"
+}
+
+// 🌊 津波の見通し (tsunamiKind) の表示文 (Bot の文の形と同一)。
+// 国外イベントの Unknown は「情報が無い」の意味のため「情報なし」
+// へ振り替える。Checking・Unknown・表に無い値は「調査中」
+fun tsunamiKindLabel(kind: String, foreign: Boolean = false): String {
+    if (foreign && kind == "Unknown") return "情報なし"
+    return when (kind) {
+        "None" -> "津波の心配はありません"
+        "NonEffective" -> "若干の海面変動が予想されますが、津波被害の心配はありません"
+        "Forecast" -> "若干の海面変動の可能性があります"
+        "Advisory" -> "津波注意報が発表されています"
+        "Warning" -> "津波警報が発表されています"
+        else -> "調査中"
+    }
+}
+
 // 📝 A.A.S が配信する全 14 種別
 val A2S_KINDS: List<String> = listOf(
     "quake", "eew", "tsunami", "warning", "typhoon", "flood", "sediment",
