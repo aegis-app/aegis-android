@@ -118,6 +118,7 @@ object A2sParse {
             "tsunami" -> A2sEvent(kind, key, updatedAt, receivedAt, tsunami = parseTsunami(item))
             "warning" -> A2sEvent(kind, key, updatedAt, receivedAt, warning = parseWarning(item))
             "typhoon" -> A2sEvent(kind, key, updatedAt, receivedAt, typhoon = parseTyphoon(item))
+            "evacuation" -> A2sEvent(kind, key, updatedAt, receivedAt, evacuation = parseEvacuation(item))
             in A2S_KINDS -> A2sEvent(kind, key, updatedAt, receivedAt, generic = parseGeneric(item))
             else -> return null
         }
@@ -148,6 +149,10 @@ object A2sParse {
                 w.officeCode.isNotEmpty() && w.areaCode.isNotEmpty()
             }
             "typhoon" -> ev.typhoon != null
+            "evacuation" -> {
+                val e = ev.evacuation ?: return false
+                e.prefName.isNotEmpty() && e.cityName.isNotEmpty()
+            }
             in A2S_KINDS -> ev.generic != null
             else -> false
         }
@@ -304,6 +309,41 @@ object A2sParse {
             lines = lines,
             fields = fields,
             time = MiniJson.str(item, "time")
+        )
+    }
+
+    // 🏠 避難情報ペイロードの切り出し
+    private fun parseEvacuation(item: Map<String, Any?>): EvacuationPayload {
+        val districts = ArrayList<EvacuationDistrict>()
+        for (d in MiniJson.arr(item["districts"]).orEmpty()) {
+            val m = MiniJson.obj(d) ?: continue
+            districts.add(
+                EvacuationDistrict(
+                    name = MiniJson.str(m, "name"),
+                    category = MiniJson.str(m, "category"),
+                    level = MiniJson.intOrNull(m, "level"),
+                    status = MiniJson.str(m, "status"),
+                    issuedAt = MiniJson.strOrNull(m, "issuedAt") ?: "",
+                    households = MiniJson.intOrNull(m, "households"),
+                    people = MiniJson.intOrNull(m, "people")
+                )
+            )
+        }
+        return EvacuationPayload(
+            prefCode = MiniJson.str(item, "prefCode"),
+            prefName = MiniJson.str(item, "prefName"),
+            cityCode = MiniJson.str(item, "cityCode"),
+            cityName = MiniJson.str(item, "cityName"),
+            status = MiniJson.str(item, "status"),
+            maxLevel = MiniJson.intOrNull(item, "maxLevel"),
+            headline = MiniJson.str(item, "headline"),
+            announcedAt = MiniJson.strOrNull(item, "announcedAt") ?: "",
+            time = MiniJson.str(item, "time"),
+            districts = districts,
+            totalHouseholds = MiniJson.intOrNull(item, "totalHouseholds"),
+            totalPeople = MiniJson.intOrNull(item, "totalPeople"),
+            official = MiniJson.bool(item, "official"),
+            sourceUrl = MiniJson.str(item, "sourceUrl")
         )
     }
 

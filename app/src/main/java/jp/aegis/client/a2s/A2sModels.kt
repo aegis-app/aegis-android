@@ -6,9 +6,10 @@ package jp.aegis.client.a2s
 // 📌 A.A.S が配信するイベントの共通封筒 (kind / key / receivedAt / updatedAt) と、
 // 種別ごとのペイロード。フィールド名と意味は A.A.S の公開契約そのままで、
 // 数値の欠落は null で表す (深さ不明 = null、0 = ごく浅い、のように区別する)
-// 📝 旧実装が詳細に扱った 5 種別 (quake / eew / tsunami / warning / typhoon) は
-// 専用ペイロードを持ち、残りの 9 種別は表示行 (lines) を中心とした共通
-// ペイロードで受ける (A.A.S は全 14 種別を同じ封筒で配信するため)
+// 📝 旧実装が詳細に扱った 5 種別 (quake / eew / tsunami / warning / typhoon) と
+// 避難情報 (evacuation、段階 4 で追加) は専用ペイロードを持ち、残りの 9 種別は
+// 表示行 (lines) を中心とした共通ペイロードで受ける
+// (A.A.S は全 15 種別を同じ封筒で配信するため)
 
 // 📦 イベント共通封筒
 data class A2sEvent(
@@ -21,6 +22,7 @@ data class A2sEvent(
     val tsunami: TsunamiPayload? = null,
     val warning: WarningPayload? = null,
     val typhoon: TyphoonPayload? = null,
+    val evacuation: EvacuationPayload? = null,
     val generic: GenericPayload? = null,
     val source: String = "",          // 主たる取り込み経路 ID (表示の出典帰属に使う)
     val sources: List<String> = emptyList() // 寄与した全経路 ID (出典帰属に使う)
@@ -130,6 +132,38 @@ data class TyphoonPayload(
     val time: String                 // 発表時刻
 )
 
+// 🏠 避難情報ペイロード (市区町村ごとに 1 件)。A.A.S が都道府県の
+// 防災ポータル (公式) または Yahoo!天気・災害 (非公式フォールバック)
+// から取り込む。保持されるのは発令中 (issued) のみで、解除 (lifted) は
+// ハブが配信専用に生成する (同じ key で updatedAt が進んだ更新として届く)
+data class EvacuationPayload(
+    val prefCode: String,    // 都道府県コード (JIS X 0401 の 2 桁)
+    val prefName: String,    // 都道府県名
+    val cityCode: String,    // 市区町村コード (ポータルが出さない県では "")
+    val cityName: String,    // 市区町村名
+    val status: String,      // "issued" (発令中) | "lifted" (解除)
+    val maxLevel: Int?,      // 発令中の最大警戒レベル (読み取れない・解除時は null)
+    val headline: String,    // 災害名・見出し (無ければ "")
+    val announcedAt: String, // 最新の発表日時 (JST 表記。無ければ "")
+    val time: String,        // 代表時刻 (= announcedAt)
+    val districts: List<EvacuationDistrict>,
+    val totalHouseholds: Int?, // 対象世帯数の合計 (読み取れない場合は null)
+    val totalPeople: Int?,     // 対象人数の合計 (読み取れない場合は null)
+    val official: Boolean,   // 公式ポータル由来かどうか (false は非公式として明示する)
+    val sourceUrl: String    // 参照した詳細ページの URL
+)
+
+// 📍 避難情報の地区別の内訳
+data class EvacuationDistrict(
+    val name: String,        // 地区名
+    val category: String,    // 区分名 (緊急安全確保 / 避難指示 / 高齢者等避難 など原表記)
+    val level: Int?,         // 警戒レベル (決まらない場合は null)
+    val status: String,      // "issued" | "lifted"
+    val issuedAt: String,    // 発令・解除日時 (JST 表記。無ければ "")
+    val households: Int?,    // 対象世帯数 (ポータルが出さない場合は null)
+    val people: Int?         // 対象人数 (ポータルが出さない場合は null)
+)
+
 // 📄 詳細ペイロードを持たない種別 (flood / sediment / tornado / record-rain /
 // linear-rain / volcano / river / dam / heat) の共通ペイロード
 data class GenericPayload(
@@ -173,6 +207,7 @@ fun kindLabel(kind: String): String = when (kind) {
     "river" -> "河川"
     "dam" -> "ダム放流"
     "heat" -> "熱中症"
+    "evacuation" -> "避難情報"
     else -> kind
 }
 
@@ -209,8 +244,53 @@ fun tsunamiKindLabel(kind: String, foreign: Boolean = false): String {
     }
 }
 
-// 📝 A.A.S が配信する全 14 種別
+// ========================================
+// 🏠 避難情報のラベル表と色
+// ========================================
+// 📝 文言と色の正は Aegis Bot (src/embeds/evacuation.ts)。色は
+// bosai (lib/kind-labels.ts) と同じ CSS hex 文字列で持つ
+
+// ⚠️ 警戒レベルの名称 (3=高齢者等避難 / 4=避難指示 / 5=緊急安全確保)
+fun evacuationLevelLabel(level: Int): String = when (level) {
+    3 -> "レベル3 高齢者等避難"
+    4 -> "レベル4 避難指示"
+    5 -> "レベル5 緊急安全確保"
+    else -> "レベル" + level
+}
+
+// 🎨 避難情報の色。発令中は警戒レベルの公式色 (3=赤 / 4=紫 / 5=黒)、
+// レベルが読み取れない発令は警戒色のオレンジ、解除は灰色
+fun evacuationColor(e: EvacuationPayload): String {
+    if (e.status == "lifted") return "#78909c"
+    return when (e.maxLevel) {
+        5 -> "#212121"
+        4 -> "#8e24aa"
+        3 -> "#d32f2f"
+        else -> "#ef6c00"
+    }
+}
+
+// 📋 対象地区の表示行の上限 (Bot の EVACUATION_DISTRICT_LIMIT と同一)。
+// 地区が数百件になる市区町村でも収まるよう、先頭だけに絞り
+// 残りは表示側で「ほかN地区」とする
+const val EVACUATION_DISTRICT_LIMIT = 10
+
+// 📍 対象地区の表示行 (地区名 + ポータル原表記の区分名)
+fun evacuationDistrictLines(
+    e: EvacuationPayload,
+    limit: Int = EVACUATION_DISTRICT_LIMIT
+): List<String> =
+    e.districts.take(limit).map { d -> if (d.category.isNotEmpty()) d.name + "（" + d.category + "）" else d.name }
+
+// 🔗 出典ラベルは由来に合わせる (Bot と同一の規則): 公式ポータル由来は
+// 「<都道府県>防災ポータル」、非公式フォールバック (Yahoo!天気・災害)
+// 由来は媒体名そのものにして、公式発表と取り違えないようにする
+fun evacuationSourceLabel(e: EvacuationPayload): String =
+    if (e.official) e.prefName + "防災ポータル" else "Yahoo!天気・災害"
+
+// 📝 A.A.S が配信する全 15 種別
 val A2S_KINDS: List<String> = listOf(
     "quake", "eew", "tsunami", "warning", "typhoon", "flood", "sediment",
-    "tornado", "record-rain", "linear-rain", "volcano", "river", "dam", "heat"
+    "tornado", "record-rain", "linear-rain", "volcano", "river", "dam", "heat",
+    "evacuation"
 )
