@@ -10,6 +10,9 @@ package jp.aegis.client.a2s
 // - それ以外は封筒の key そのもの
 // 📝 解除イベント (released: true) は保持せず、既存の同キーイベントを取り除く
 // (REST の一覧に解除は載らないという A.A.S の意味論に合わせる)
+// 📝 避難情報の解除は形が違う: ハブが同じ key で updatedAt を進めた
+// status: "lifted" のイベントを配信専用に生成するため、除去ではなく
+// 通常の更新として取り込み、保持したまま「解除」として表示する
 class EventStore(private val maxItems: Int = 200) {
 
     // 📦 保持中のイベント (取り込み順ではなく updatedAt の新しい順に並べる)

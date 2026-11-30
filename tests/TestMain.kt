@@ -12,6 +12,10 @@ import jp.aegis.client.a2s.SseParser
 import jp.aegis.client.briefing.Briefing
 import jp.aegis.client.demo.Demo
 import jp.aegis.client.diag.Diagnose
+import jp.aegis.client.a2s.A2S_KINDS
+import jp.aegis.client.a2s.evacuationColor
+import jp.aegis.client.a2s.evacuationDistrictLines
+import jp.aegis.client.a2s.evacuationLevelLabel
 import jp.aegis.client.a2s.reconnectBackoffMs
 import jp.aegis.client.a2s.scaleLabel
 import jp.aegis.client.a2s.tsunamiGradeLabel
@@ -67,6 +71,36 @@ private fun eewJson(updatedAt: String, cancel: Boolean = false, estScale: Int = 
      "areaScales":[{"pref":"茨城県","name":"茨城県南部","scale":45,"scaleTo":50}],
      "areaArrivals":[{"pref":"群馬県","arrivalTime":"2026/11/26 12:01:00"}]}
 """.trimIndent()
+
+// 📦 テスト用の避難情報イベント JSON (ハブの EvacuationEvent の形。
+// 市原市・レベル4 の発令が Bot のフィクスチャと同型)
+private fun evacuationJson(
+    updatedAt: String,
+    status: String = "issued",
+    maxLevel: String = "4",
+    official: Boolean = true,
+    districtCount: Int = 2
+): String {
+    val districts = (1..districtCount).joinToString(",") { i ->
+        """{"name":"地区$i","category":"避難指示","level":4,"status":"$status",""" +
+            """"issuedAt":"2026/11/29 06:30","households":100,"people":200}"""
+    }
+    val source = if (official) "evac-portal" else "evac-yahoo"
+    val sourceUrl = if (official) {
+        "https://www.bousai.pref.chiba.lg.jp/PUB_VF_Detail_Hinan?pid=xxx"
+    } else {
+        "https://example.invalid/yahoo-evacuation"
+    }
+    return """
+    {"kind":"evacuation","key":"evacuation:12:12219","updatedAt":"$updatedAt",
+     "receivedAt":"2026-11-29T00:00:00.000Z","source":"$source","sources":["$source"],
+     "prefCode":"12","prefName":"千葉県","cityCode":"12219","cityName":"市原市",
+     "status":"$status","maxLevel":$maxLevel,"headline":"令和8年台風第25号",
+     "announcedAt":"2026/11/29 06:30","time":"2026/11/29 06:30",
+     "districts":[$districts],"totalHouseholds":1083,"totalPeople":2089,
+     "official":$official,"sourceUrl":"$sourceUrl"}
+""".trimIndent()
+}
 
 fun main() {
     // ----------------------------------------
@@ -371,6 +405,138 @@ fun main() {
         eq("generic kind parsed", "tornado", g.kind)
         check("generic body has line", DisplayText.body(g).contains("群馬県竜巻注意情報"))
         check("generic never notifies", NotifyPlanner.plan(g, false, true, 0L, 10, 2) == null)
+    }
+
+    // ----------------------------------------
+    // 🏠 避難情報 (段階 4): 変換・表示・ライフサイクル
+    // ----------------------------------------
+    run {
+        // 📌 警戒レベルの名称 (Bot の evacuationLevelLabel と同一)
+        eq("evac level 3", "レベル3 高齢者等避難", evacuationLevelLabel(3))
+        eq("evac level 4", "レベル4 避難指示", evacuationLevelLabel(4))
+        eq("evac level 5", "レベル5 緊急安全確保", evacuationLevelLabel(5))
+        eq("evac level other", "レベル2", evacuationLevelLabel(2))
+
+        // 📦 変換と検証
+        val ev = A2sParse.eventFromJsonString(evacuationJson("2026-11-29T00:00:00.000Z"))!!
+        eq("evac kind", "evacuation", ev.kind)
+        eq("evac pref", "千葉県", ev.evacuation!!.prefName)
+        eq("evac city", "市原市", ev.evacuation!!.cityName)
+        eq("evac maxLevel", 4, ev.evacuation!!.maxLevel)
+        eq("evac districts", 2, ev.evacuation!!.districts.size)
+        eq("evac district name", "地区1", ev.evacuation!!.districts[0].name)
+        eq("evac households", 1083, ev.evacuation!!.totalHouseholds)
+        check("evac official", ev.evacuation!!.official)
+        check("evac missing city invalid", A2sParse.eventFromJsonString(
+            evacuationJson("2026-11-29T00:00:00.000Z").replace("市原市", "")
+        ) == null)
+
+        // 🎨 色 (Bot の evacuationColor と同一)
+        eq("evac color L3", "#d32f2f", evacuationColor(
+            A2sParse.eventFromJsonString(evacuationJson("2026-11-29T00:00:00.000Z", maxLevel = "3"))!!.evacuation!!))
+        eq("evac color L4", "#8e24aa", evacuationColor(ev.evacuation!!))
+        eq("evac color L5", "#212121", evacuationColor(
+            A2sParse.eventFromJsonString(evacuationJson("2026-11-29T00:00:00.000Z", maxLevel = "5"))!!.evacuation!!))
+        eq("evac color no level", "#ef6c00", evacuationColor(
+            A2sParse.eventFromJsonString(evacuationJson("2026-11-29T00:00:00.000Z", maxLevel = "null"))!!.evacuation!!))
+        val lifted = A2sParse.eventFromJsonString(
+            evacuationJson("2026-11-29T01:00:00.000Z", status = "lifted", maxLevel = "null"))!!
+        eq("evac color lifted", "#78909c", evacuationColor(lifted.evacuation!!))
+
+        // 📝 タイトルと本文 (発令)
+        eq("evac title issued", "🏠 避難情報 千葉県市原市", DisplayText.title(ev))
+        eq("evac title lifted", "🏠 避難情報 解除 千葉県市原市", DisplayText.title(lifted))
+        val body = DisplayText.body(ev)
+        check("evac body level", body.contains("警戒レベル: レベル4 避難指示"))
+        check("evac body households", body.contains("対象世帯数: 1,083世帯"))
+        check("evac body people", body.contains("対象人数: 2,089人"))
+        check("evac body districts", body.contains("対象地区（2地区）") && body.contains("地区1（避難指示）"))
+        check("evac body headline", body.contains("令和8年台風第25号"))
+        check("evac body announced as 発表", body.contains("発表: 2026/11/29 06:30"))
+        check("evac body never 発生", !body.contains("発生"))
+        check("evac body official source", body.contains("出典: 千葉県防災ポータル"))
+        check("evac body no unofficial note", !body.contains("非公式ソース"))
+        eq("evac attribution", "出典: 都道府県防災ポータル｜A.A.S 編集電文",
+            DisplayText.attributionLine(ev))
+        check("evac body ends with attribution",
+            body.endsWith("出典: 都道府県防災ポータル｜A.A.S 編集電文"))
+
+        // 📋 地区は 10 件で打ち切り、残りは「ほかN地区」
+        val many = A2sParse.eventFromJsonString(
+            evacuationJson("2026-11-29T00:00:00.000Z", districtCount = 12))!!
+        eq("evac district lines capped", 10, evacuationDistrictLines(many.evacuation!!).size)
+        val manyBody = DisplayText.body(many)
+        check("evac body district cap note", manyBody.contains("ほか2地区"))
+        check("evac body district 10 shown", manyBody.contains("地区10（避難指示）"))
+        check("evac body district 11 hidden", !manyBody.contains("地区11（避難指示）"))
+
+        // ⚠️ 非公式ソース (Yahoo!天気・災害) は媒体名で明示する
+        val yahoo = A2sParse.eventFromJsonString(
+            evacuationJson("2026-11-29T00:00:00.000Z", official = false))!!
+        val yahooBody = DisplayText.body(yahoo)
+        check("evac body unofficial note", yahooBody.contains("⚠️ 非公式ソース"))
+        check("evac body yahoo source label", yahooBody.contains("出典: Yahoo!天気・災害"))
+
+        // 🔄 ライフサイクル: 発令 → (key, updatedAt) 重複排除 → 解除は
+        // 除去ではなく更新として保持され、「解除」表示になる
+        val store = EventStore()
+        eq("evac ingest new", EventStore.IngestResult.NEW, store.ingest(ev))
+        eq("evac ingest duplicate", EventStore.IngestResult.DUPLICATE, store.ingest(ev))
+        eq("evac ingest lifted is update", EventStore.IngestResult.UPDATED, store.ingest(lifted))
+        eq("evac lifted kept", 1, store.byKind("evacuation").size)
+        eq("evac stored status lifted", "lifted", store.byKind("evacuation")[0].evacuation!!.status)
+        check("evac lifted body says lifted",
+            DisplayText.body(store.byKind("evacuation")[0]).contains("避難情報は解除されました。"))
+        // 🔔 避難情報は共通種別と同じく表示のみ (通知しない)
+        check("evac never notifies", NotifyPlanner.plan(ev, false, true, 0L, 10, 2) == null)
+        check("evac lifted never notifies", NotifyPlanner.plan(lifted, false, true, 0L, 10, 2) == null)
+    }
+
+    // ----------------------------------------
+    // 🚫 全 15 種別の無言破棄がないこと (parse → 表示を通す)
+    // ----------------------------------------
+    run {
+        eq("15 kinds registered", 15, A2S_KINDS.size)
+        check("evacuation registered", "evacuation" in A2S_KINDS)
+        val upd = "2026-11-26T03:00:10.000Z"
+        val samples = linkedMapOf(
+            "quake" to quakeJson(upd),
+            "eew" to eewJson(upd),
+            "tsunami" to """{"kind":"tsunami","key":"552:TSU1","updatedAt":"$upd","receivedAt":"$upd",
+                "time":"2026/11/26 12:00:00","cancelled":false,"grade":"Warning",
+                "areas":[{"name":"茨城県","grade":"Warning","maxHeightLabel":"1m","maxHeightValue":1.0,
+                "arrivalLabel":"12:40","firstHeightCondition":""}]}""",
+            "warning" to """{"kind":"warning","key":"warning:080000:082010","updatedAt":"$upd","receivedAt":"$upd",
+                "officeCode":"080000","prefName":"茨城県","areaCode":"082010","areaName":"茨城県南部",
+                "reportDatetime":"2026/11/26 12:00:00","headline":"",
+                "warnings":[{"code":"33","name":"大雨警報","status":"発表","severity":3}],
+                "maxSeverity":3,"time":"2026/11/26 12:00:00","released":false}""",
+            "typhoon" to """{"kind":"typhoon","key":"typhoon:15","updatedAt":"$upd","receivedAt":"$upd",
+                "number":"15","name":"台風第15号","englishName":"TYPHOON",
+                "lines":["台風第15号が発生しました"],"fields":{},"time":"2026/11/26 12:00:00"}""",
+            "evacuation" to evacuationJson(upd)
+        )
+        // 共通ペイロード 9 種別は title / lines の最小形で通す
+        for (kind in listOf(
+            "flood", "sediment", "tornado", "record-rain", "linear-rain",
+            "volcano", "river", "dam", "heat"
+        )) {
+            samples[kind] = """{"kind":"$kind","key":"${kind}:1","updatedAt":"$upd","receivedAt":"$upd",
+                "title":"テスト情報","lines":["テスト行"],"time":"2026/11/26 12:00:00","released":false}"""
+        }
+        eq("15 samples prepared", 15, samples.size)
+        val store = EventStore()
+        for ((kind, json) in samples) {
+            val parsed = A2sParse.eventFromJsonString(json)
+            check("no silent discard: $kind parses", parsed != null)
+            if (parsed == null) continue
+            eq("no silent discard: $kind kind", kind, parsed.kind)
+            check("no silent discard: $kind stored",
+                store.ingest(parsed) == EventStore.IngestResult.NEW)
+            check("no silent discard: $kind title", DisplayText.title(parsed).isNotEmpty())
+            check("no silent discard: $kind body", DisplayText.body(parsed).isNotEmpty())
+        }
+        eq("all 15 kinds stored", 15, store.snapshot().size)
     }
 
     // ----------------------------------------

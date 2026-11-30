@@ -1,5 +1,7 @@
 package jp.aegis.client.a2s
 
+import java.util.Locale
+
 // ========================================
 // 📝 イベントの表示文・通知文の組み立て
 // ========================================
@@ -16,6 +18,7 @@ object DisplayText {
         "warning" -> "⚠️ " + (ev.warning?.prefName ?: "") + " " + (ev.warning?.areaName ?: "") +
             " 警報・注意報"
         "typhoon" -> "🌀 台風 " + (ev.typhoon?.name ?: "")
+        "evacuation" -> evacuationTitle(ev.evacuation)
         else -> {
             val g = ev.generic
             val t = if (g != null && g.title.isNotEmpty()) g.title else kindLabel(ev.kind)
@@ -31,6 +34,7 @@ object DisplayText {
             "tsunami" -> tsunamiBody(ev.tsunami)
             "warning" -> warningBody(ev.warning)
             "typhoon" -> typhoonBody(ev.typhoon)
+            "evacuation" -> evacuationBody(ev.evacuation)
             else -> genericBody(ev.generic)
         }
         val attr = attributionLine(ev)
@@ -66,6 +70,7 @@ object DisplayText {
         }
         "eew" -> "出典: 気象庁 緊急地震速報（" + (if (ev.eew?.isWarn == true) "警報" else "予報") + "）｜A.A.S 編集電文"
         "tsunami" -> "出典: 気象庁・P2P地震情報（津波情報）｜A.A.S 編集電文"
+        "evacuation" -> "出典: 都道府県防災ポータル｜A.A.S 編集電文"
         "river", "dam" -> "出典: 国土交通省 川の防災情報｜A.A.S 編集電文"
         "heat" -> "出典: 環境省熱中症予防情報サイトからの提供情報を利用｜A.A.S 編集電文"
         else -> "出典: 気象庁｜A.A.S 編集電文"
@@ -214,6 +219,57 @@ object DisplayText {
         if (t.englishName.isNotEmpty()) parts.add(t.englishName)
         if (t.number != null) parts.add("第" + t.number + "号")
         return parts.joinToString(" ")
+    }
+
+    // ----------------------------------------
+    // 🏠 避難情報
+    // ----------------------------------------
+    // 📝 構成は Bot の Embed (src/embeds/evacuation.ts) と同じ:
+    // 警戒レベル・対象世帯数/人数・対象地区・発表・出典リンク。
+    // 発表のみの種別なので時刻は「発表」で出し、発生時刻とは書かない
+
+    fun evacuationTitle(e: EvacuationPayload?): String {
+        if (e == null) return "🏠 避難情報"
+        val place = e.prefName + e.cityName
+        return if (e.status == "lifted") "🏠 避難情報 解除 " + place else "🏠 避難情報 " + place
+    }
+
+    fun evacuationBody(e: EvacuationPayload?): String {
+        if (e == null) return ""
+        val lifted = e.status == "lifted"
+        val sb = StringBuilder()
+        // ⚠️ 非公式ソース (Yahoo!天気・災害フォールバック) のイベントは、
+        // 公式発表と取り違えないよう本文でも明示する (Bot と同じ文言)
+        if (!e.official) {
+            sb.append("⚠️ 非公式ソース: この情報は公式ポータル由来ではありません。")
+            sb.append("避難の判断は自治体・都道府県の公式発表を確認してください\n")
+        }
+        if (lifted) {
+            sb.append("避難情報は解除されました。\n")
+        } else if (e.maxLevel != null) {
+            sb.append("警戒レベル: ").append(evacuationLevelLabel(e.maxLevel)).append('\n')
+        }
+        if (e.totalHouseholds != null) {
+            sb.append("対象世帯数: ").append(String.format(Locale.JAPAN, "%,d", e.totalHouseholds)).append("世帯\n")
+        }
+        if (e.totalPeople != null) {
+            sb.append("対象人数: ").append(String.format(Locale.JAPAN, "%,d", e.totalPeople)).append("人\n")
+        }
+        if (e.districts.isNotEmpty()) {
+            val lines = evacuationDistrictLines(e)
+            sb.append("対象地区（").append(e.districts.size).append("地区）:\n")
+            sb.append(lines.joinToString("\n"))
+            val rest = e.districts.size - lines.size
+            if (rest > 0) sb.append("\nほか").append(rest).append("地区")
+            sb.append('\n')
+        }
+        if (e.headline.isNotEmpty()) sb.append(e.headline).append('\n')
+        val announced = e.announcedAt.ifEmpty { e.time }
+        if (announced.isNotEmpty()) sb.append("発表: ").append(announced).append('\n')
+        if (e.sourceUrl.isNotEmpty()) {
+            sb.append("出典: ").append(evacuationSourceLabel(e)).append(' ').append(e.sourceUrl)
+        }
+        return sb.toString().trim()
     }
 
     fun genericBody(g: GenericPayload?): String {
