@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # 📝 Lightweight by design: the JVM unit tests only need a JDK and the Kotlin
 # compiler, so CI finishes in a couple of minutes and stays well inside the
