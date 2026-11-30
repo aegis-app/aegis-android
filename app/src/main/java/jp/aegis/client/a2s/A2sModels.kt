@@ -21,7 +21,9 @@ data class A2sEvent(
     val tsunami: TsunamiPayload? = null,
     val warning: WarningPayload? = null,
     val typhoon: TyphoonPayload? = null,
-    val generic: GenericPayload? = null
+    val generic: GenericPayload? = null,
+    val source: String = "",          // 主たる取り込み経路 ID (表示の出典帰属に使う)
+    val sources: List<String> = emptyList() // 寄与した全経路 ID (出典帰属に使う)
 )
 
 // 🌍 地震ペイロード。points は観測点・地域ごとの震度、prefScales は県別最大震度

@@ -23,14 +23,52 @@ object DisplayText {
         }
     }
 
-    // 📄 詳細表示用の本文
-    fun body(ev: A2sEvent): String = when (ev.kind) {
-        "quake" -> quakeBody(ev.quake)
-        "eew" -> eewBody(ev.eew, emptyList())
-        "tsunami" -> tsunamiBody(ev.tsunami)
-        "warning" -> warningBody(ev.warning)
-        "typhoon" -> typhoonBody(ev.typhoon)
-        else -> genericBody(ev.generic)
+    // 📄 詳細表示用の本文 (末尾に出典行を付ける)
+    fun body(ev: A2sEvent): String {
+        val main = when (ev.kind) {
+            "quake" -> quakeBody(ev.quake)
+            "eew" -> eewBody(ev.eew, emptyList())
+            "tsunami" -> tsunamiBody(ev.tsunami)
+            "warning" -> warningBody(ev.warning)
+            "typhoon" -> typhoonBody(ev.typhoon)
+            else -> genericBody(ev.generic)
+        }
+        val attr = attributionLine(ev)
+        return if (main.isEmpty()) attr else main + "\n" + attr
+    }
+
+    // ----------------------------------------
+    // 📰 出典帰属 (Aegis 系全体統一・段階 2)
+    // ----------------------------------------
+    // 📌 Bot (src/attribution.ts と embeds のフッター) と同じ機関名
+    // モデル。国外地震は sources に実際に寄与した機関を名指しし、
+    // 国内地震は「気象庁・P2P地震情報」、その他の種別は種別ごとの
+    // 実際の提供元を出す。従来このアプリにはイベントごとの出典行が
+    // 無かった
+
+    // 🌏 国外地震の提供機関 ID → 表示名 (Bot の正典)
+    private val QUAKE_AGENCY_LABELS = mapOf(
+        "cwa" to "台湾中央気象署（CWA）",
+        "usgs" to "USGS",
+        "emsc" to "EMSC-CSEM",
+        "bmkg" to "BMKG"
+    )
+
+    fun attributionLine(ev: A2sEvent): String = when (ev.kind) {
+        "quake" -> {
+            val q = ev.quake
+            if (q != null && q.foreign) {
+                val labels = ev.sources.mapNotNull { QUAKE_AGENCY_LABELS[it] }.distinct()
+                "出典: " + (if (labels.isEmpty()) "国外の観測機関" else labels.joinToString("・")) + "｜A.A.S 編集電文"
+            } else {
+                "出典: 気象庁・P2P地震情報" + (if ("wolfx" in ev.sources) "・Wolfx" else "") + "｜A.A.S 編集電文"
+            }
+        }
+        "eew" -> "出典: 気象庁 緊急地震速報（" + (if (ev.eew?.isWarn == true) "警報" else "予報") + "）｜A.A.S 編集電文"
+        "tsunami" -> "出典: 気象庁・P2P地震情報（津波情報）｜A.A.S 編集電文"
+        "river", "dam" -> "出典: 国土交通省 川の防災情報｜A.A.S 編集電文"
+        "heat" -> "出典: 環境省熱中症予防情報サイトからの提供情報を利用｜A.A.S 編集電文"
+        else -> "出典: 気象庁｜A.A.S 編集電文"
     }
 
     // ----------------------------------------
