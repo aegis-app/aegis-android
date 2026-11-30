@@ -192,6 +192,56 @@ fun main() {
     }
 
     // ----------------------------------------
+    // 📰 出典帰属 (段階 2): イベントごとの出典行
+    // ----------------------------------------
+    run {
+        val domestic = A2sParse.eventFromJsonString(quakeJson("2026-11-26T03:00:10.000Z"))!!
+        eq("attribution domestic quake", "出典: 気象庁・P2P地震情報｜A.A.S 編集電文",
+            DisplayText.attributionLine(domestic))
+        check("attribution appended to body",
+            DisplayText.body(domestic).endsWith("出典: 気象庁・P2P地震情報｜A.A.S 編集電文"))
+
+        val foreignJson = """
+            {"kind":"quake","key":"551:2026/11/26 12:00:00|@0.0,120.0","updatedAt":"2026-11-26T03:00:10.000Z",
+             "receivedAt":"2026-11-26T03:00:10.000Z","telegramId":"F1","source":"emsc","sources":["emsc","bmkg"],
+             "time":"2026/11/26 12:00:00","announcedTime":"2026/11/26 12:03:00","hypocenter":"インドネシア付近",
+             "magnitude":6.1,"depthKm":50,"maxScale":-1,"tsunamiKind":"Unknown","foreign":true,
+             "issueType":"Foreign","issueCorrect":"","lat":0.0,"lon":120.0,
+             "points":[],"prefScales":[],"originTime":"2026/11/26 12:00:00","tsunamiText":""}
+        """.trimIndent()
+        val foreign = A2sParse.eventFromJsonString(foreignJson)!!
+        eq("attribution keeps sources", listOf("emsc", "bmkg"), foreign.sources)
+        eq("attribution foreign emsc bmkg", "出典: EMSC-CSEM・BMKG｜A.A.S 編集電文",
+            DisplayText.attributionLine(foreign))
+        val foreignUsgs = foreign.copy(sources = listOf("usgs"))
+        eq("attribution foreign usgs", "出典: USGS｜A.A.S 編集電文",
+            DisplayText.attributionLine(foreignUsgs))
+        val foreignUnknown = foreign.copy(sources = listOf("dmdss"))
+        eq("attribution foreign no agency label", "出典: 国外の観測機関｜A.A.S 編集電文",
+            DisplayText.attributionLine(foreignUnknown))
+
+        val t = A2sParse.eventFromJsonString(
+            """{"kind":"tsunami","key":"552:TSU9","updatedAt":"2026-11-26T03:00:10.000Z",
+                "receivedAt":"2026-11-26T03:00:10.000Z","time":"2026/11/26 12:00:00","cancelled":false,
+                "grade":"Warning","areas":[]}"""
+        )!!
+        eq("attribution tsunami", "出典: 気象庁・P2P地震情報（津波情報）｜A.A.S 編集電文",
+            DisplayText.attributionLine(t))
+
+        val e = A2sParse.eventFromJsonString(eewJson("2026-11-26T03:00:10.000Z"))!!
+        eq("attribution eew warn", "出典: 気象庁 緊急地震速報（警報）｜A.A.S 編集電文",
+            DisplayText.attributionLine(e))
+
+        val river = A2sParse.eventFromJsonString(
+            """{"kind":"river","key":"r1","updatedAt":"2026-11-26T03:00:10.000Z",
+                "receivedAt":"2026-11-26T03:00:10.000Z","title":"氾濫警戒情報",
+                "lines":["利根川氾濫警戒情報"],"time":"2026/11/26 12:00:00","released":false}"""
+        )!!
+        eq("attribution river", "出典: 国土交通省 川の防災情報｜A.A.S 編集電文",
+            DisplayText.attributionLine(river))
+    }
+
+    // ----------------------------------------
     // 🗄️ EventStore: 重複排除・マージ・解除
     // ----------------------------------------
     run {

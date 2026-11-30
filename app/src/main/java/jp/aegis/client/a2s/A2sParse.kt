@@ -121,7 +121,13 @@ object A2sParse {
             in A2S_KINDS -> A2sEvent(kind, key, updatedAt, receivedAt, generic = parseGeneric(item))
             else -> return null
         }
-        return if (isValid(ev)) ev else null
+        // 📰 出典帰属 (段階 2): 封筒の source / sources を保持する。
+        // 従来は捨てていたため、画面にイベントごとの出典を出せなかった
+        val withSource = ev.copy(
+            source = MiniJson.str(item, "source"),
+            sources = MiniJson.arr(item["sources"])?.mapNotNull { it as? String } ?: emptyList()
+        )
+        return if (isValid(withSource)) withSource else null
     }
 
     // 🔍 受信イベントの最小検証: 封筒の必須項目と、種別ごとの同一視に必要な項目
