@@ -11,7 +11,8 @@ object DisplayText {
 
     // 🏷️ 一覧表示用の短いタイトル
     fun title(ev: A2sEvent): String = when (ev.kind) {
-        "quake" -> "🌍 地震 " + (ev.quake?.hypocenter ?: "") +
+        "quake" -> "🌍 " + quakeKindLabel(ev.quake?.issueType ?: "", ev.quake?.foreign ?: false) +
+            " " + (ev.quake?.hypocenter ?: "") +
             " 最大震度 " + scaleLabel(ev.quake?.maxScale ?: -1)
         "eew" -> eewTitle(ev.eew)
         "tsunami" -> if (ev.tsunami?.cancelled == true) "🌊 津波情報 (解除)" else "🌊 " + tsunamiGradeLabel(ev.tsunami?.grade ?: "")
@@ -84,6 +85,7 @@ object DisplayText {
         if (q == null) return ""
         val sb = StringBuilder()
         sb.append("発生: ").append(q.time).append('\n')
+        sb.append("種別: ").append(quakeKindLabel(q.issueType, q.foreign)).append('\n')
         sb.append("震源: ").append(q.hypocenter).append('\n')
         sb.append("最大震度: ").append(scaleLabel(q.maxScale)).append('\n')
         sb.append("規模: ").append(

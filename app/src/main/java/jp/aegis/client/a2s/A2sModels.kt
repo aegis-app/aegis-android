@@ -212,6 +212,20 @@ fun kindLabel(kind: String): String = when (kind) {
 }
 
 // ========================================
+// 🏷️ 地震の報種別ラベル
+// ========================================
+// 📝 文言の正は Aegis Bot の quakeKindLabel (src/embeds/quake.ts、
+// 共通仕様 §3.3)。国外は「国外地震情報」、国内で震度速報
+// (ScalePrompt) の段階は「震度速報」、それ以外は「震源・震度情報」。
+// 従来は issueType を解析するだけで表示していなかった (段階 5
+// 追補 G-1)
+fun quakeKindLabel(issueType: String, foreign: Boolean = false): String = when {
+    foreign -> "国外地震情報"
+    issueType == "ScalePrompt" -> "震度速報"
+    else -> "震源・震度情報"
+}
+
+// ========================================
 // 🌊 津波のラベル表
 // ========================================
 // 📝 文言の正は Aegis Bot の表 (aegis-bot src/scale.ts の

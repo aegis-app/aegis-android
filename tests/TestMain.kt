@@ -16,6 +16,7 @@ import jp.aegis.client.a2s.A2S_KINDS
 import jp.aegis.client.a2s.evacuationColor
 import jp.aegis.client.a2s.evacuationDistrictLines
 import jp.aegis.client.a2s.evacuationLevelLabel
+import jp.aegis.client.a2s.quakeKindLabel
 import jp.aegis.client.a2s.reconnectBackoffMs
 import jp.aegis.client.a2s.scaleLabel
 import jp.aegis.client.a2s.tsunamiGradeLabel
@@ -223,6 +224,28 @@ fun main() {
         // 📌 地震本文に津波の見通しの行が出る (ラベル表経由)
         val q = A2sParse.eventFromJsonString(quakeJson("2026-11-26T03:00:10.000Z"))!!
         check("quake body has tsunami kind line", DisplayText.body(q).contains("津波: 調査中"))
+    }
+
+    // ----------------------------------------
+    // 🏷️ 地震の報種別ラベル (段階 5 追補 G-1)
+    // ----------------------------------------
+    run {
+        // 📌 Bot の quakeKindLabel と同一規則 (共通仕様 §3.3)
+        eq("quake kind DetailScale", "震源・震度情報", quakeKindLabel("DetailScale"))
+        eq("quake kind ScaleAndDestination", "震源・震度情報", quakeKindLabel("ScaleAndDestination"))
+        eq("quake kind ScalePrompt", "震度速報", quakeKindLabel("ScalePrompt"))
+        eq("quake kind empty", "震源・震度情報", quakeKindLabel(""))
+        eq("quake kind unknown type", "震源・震度情報", quakeKindLabel("SomethingNew"))
+        eq("quake kind foreign", "国外地震情報", quakeKindLabel("Foreign", foreign = true))
+        eq("quake kind foreign wins over prompt", "国外地震情報", quakeKindLabel("ScalePrompt", foreign = true))
+        // 📌 タイトルと本文に種別が出る (従来は解析のみで未表示)
+        val detail = A2sParse.eventFromJsonString(quakeJson("2026-11-26T03:00:10.000Z"))!!
+        eq("quake title shows kind label", "🌍 震源・震度情報 茨城県南部 最大震度 4", DisplayText.title(detail))
+        check("quake body shows kind line", DisplayText.body(detail).contains("種別: 震源・震度情報"))
+        val promptJson = quakeJson("2026-11-26T03:00:10.000Z").replace("\"issueType\":\"DetailScale\"", "\"issueType\":\"ScalePrompt\"")
+        val prompt = A2sParse.eventFromJsonString(promptJson)!!
+        eq("quake prompt title shows kind label", "🌍 震度速報 茨城県南部 最大震度 4", DisplayText.title(prompt))
+        check("quake prompt body shows kind line", DisplayText.body(prompt).contains("種別: 震度速報"))
     }
 
     // ----------------------------------------
