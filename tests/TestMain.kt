@@ -893,6 +893,27 @@ fun main() {
     // ----------------------------------------
     run {
         eq("47 prefectures", 47, Places.PREFS.size)
+        // 予報区コードの例外 3 件 (家族標準): 北海道・鹿児島・沖縄は XX0000 ではない
+        eq("prefCode hokkaido", "016000", Places.PREFS.first { it.name == "北海道" }.code)
+        eq("prefCode kagoshima", "460100", Places.PREFS.first { it.name == "鹿児島県" }.code)
+        eq("prefCode okinawa", "471000", Places.PREFS.first { it.name == "沖縄県" }.code)
+        eq("prefName hokkaido", "北海道", Places.prefNameForCode("016000"))
+        eq("prefName kagoshima", "鹿児島県", Places.prefNameForCode("460100"))
+        eq("prefName okinawa", "沖縄県", Places.prefNameForCode("471000"))
+        eq("prefName old hokkaido code", "", Places.prefNameForCode("010000"))
+        eq("prefName old kagoshima code", "", Places.prefNameForCode("460000"))
+        eq("prefName old okinawa code", "", Places.prefNameForCode("470000"))
+        // 例外 3 件以外は全て XX0000 形式・6 桁であること
+        check(
+            "prefCode pattern",
+            Places.PREFS.all { p ->
+                p.code.length == 6 && p.code.all { c -> c.isDigit() } &&
+                    (p.code.endsWith("0000") || p.code == "016000" || p.code == "460100" || p.code == "471000")
+            }
+        )
+        eq("nearestPref sapporo", "016000", Places.nearestPref(43.0642, 141.3469).code)
+        eq("nearestPref kagoshima", "460100", Places.nearestPref(31.5602, 130.5581).code)
+        eq("nearestPref naha", "471000", Places.nearestPref(26.2124, 127.6809).code)
         eq("prefName gunma", "群馬県", Places.prefNameForCode("100000"))
         eq("prefName tokyo", "東京都", Places.prefNameForCode("130000"))
         eq("prefName unknown", "", Places.prefNameForCode("999999"))
@@ -972,12 +993,26 @@ fun main() {
             "https://tilecache.rainviewer.com/v2/radar/1795662000/256/7/113/50/2/1_1.png",
             Radar.rainViewerTileUrl("/v2/radar/1795662000", 113, 50)
         )
-        // フレーム解析
+        // フレーム解析: 実況フレーム (basetime == validtime) の中で validtime 最大を選ぶ。
+        // 予報フレーム (basetime != validtime) は配列順によらず対象外
         val tt = """[{"basetime":"20261126115500","validtime":"20261126120000"},
-                     {"basetime":"20261126115000","validtime":"20261126115500"}]"""
+                     {"basetime":"20261126115000","validtime":"20261126115000"},
+                     {"basetime":"20261126115500","validtime":"20261126115500"}]"""
         val frame = Radar.parseJmaNowcastLatest(tt)!!
         eq("jma latest basetime", "20261126115500", frame.basetime)
-        eq("jma latest validtime", "20261126120000", frame.validtime)
+        eq("jma latest validtime", "20261126115500", frame.validtime)
+        check(
+            "jma latest forecast only",
+            Radar.parseJmaNowcastLatest("""[{"basetime":"20261126115500","validtime":"20261126120000"}]""") == null
+        )
+        check(
+            "jma latest short digits",
+            Radar.parseJmaNowcastLatest("""[{"basetime":"202611261155","validtime":"202611261155"}]""") == null
+        )
+        check(
+            "jma latest non digits",
+            Radar.parseJmaNowcastLatest("""[{"basetime":"2026112611550x","validtime":"2026112611550x"}]""") == null
+        )
         check("jma latest broken", Radar.parseJmaNowcastLatest("{}") == null)
         eq("jma time14 epoch", 1795662000L, Radar.jmaTime14ToEpochSec("20261126120000"))
         eq("jma time14 invalid", 0L, Radar.jmaTime14ToEpochSec("x"))

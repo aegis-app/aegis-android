@@ -97,15 +97,25 @@ object Radar {
     // 🌦️ ナウキャストのフレーム (basetime / validtime は "yyyyMMddHHmmss")
     data class JmaFrame(val basetime: String, val validtime: String)
 
-    // 📝 targetTimes JSON から最新のフレームを取り出す。配列の先頭が最新 (降順)。
-    // 解釈できなければ null
+    // 📝 targetTimes JSON から最新の実況フレームを取り出す (家族標準の選択方式)。
+    // 実況フレーム = basetime == validtime の要素。その中で validtime が最大のものを
+    // 選ぶ (配列順には依存しない)。basetime / validtime は 14 桁数字であること。
+    // 該当要素が無い・解釈できなければ null
     fun parseJmaNowcastLatest(json: String): JmaFrame? {
         val arr = MiniJson.arr(MiniJson.parseOrNull(json)) ?: return null
-        val first = MiniJson.obj(arr.firstOrNull()) ?: return null
-        val basetime = MiniJson.str(first, "basetime")
-        val validtime = MiniJson.str(first, "validtime")
-        if (basetime.length < 14 || validtime.length < 14) return null
-        return JmaFrame(basetime, validtime)
+        var best: JmaFrame? = null
+        for (e in arr) {
+            val o = MiniJson.obj(e) ?: continue
+            val basetime = MiniJson.str(o, "basetime")
+            val validtime = MiniJson.str(o, "validtime")
+            if (basetime.length != 14 || validtime.length != 14) continue
+            if (!basetime.all { it.isDigit() } || !validtime.all { it.isDigit() }) continue
+            if (basetime != validtime) continue
+            if (best == null || validtime > best.validtime) {
+                best = JmaFrame(basetime, validtime)
+            }
+        }
+        return best
     }
 
     // 📡 RainViewer のフレーム (path と観測時刻 epoch 秒)
