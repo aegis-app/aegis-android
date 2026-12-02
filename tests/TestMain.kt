@@ -22,6 +22,8 @@ import jp.aegis.client.a2s.scaleLabel
 import jp.aegis.client.a2s.tsunamiGradeLabel
 import jp.aegis.client.a2s.tsunamiKindLabel
 import jp.aegis.client.json.MiniJson
+import jp.aegis.client.log.LogFormat
+import java.time.Instant
 import jp.aegis.client.news.News
 import jp.aegis.client.news.NewsItem
 import jp.aegis.client.places.Places
@@ -970,6 +972,35 @@ fun main() {
         val om = """{"current":{"temperature_2m":18.2,"relative_humidity_2m":65,"weather_code":0}}"""
         eq("open-meteo current", "18.2℃ / 湿度65%", WeatherParse.parseOpenMeteoCurrent(om))
         check("open-meteo broken null", WeatherParse.parseOpenMeteoCurrent("{}") == null)
+    }
+
+    // ----------------------------------------
+    // 📝 LogFormat (ファミリー標準ログ形式)
+    // ----------------------------------------
+    run {
+        // 🕐 UTC の Instant が JST 壁時計表記になる (端末 TZ に依存しない)
+        val instant = Instant.parse("2026-12-02T05:19:33Z")
+        eq("logformat time jst", "2026-12-02 14:19:33 JST", LogFormat.formatLogTime(instant))
+        eq(
+            "logformat line format", "2026-12-02 14:19:33 JST [WARN] [sync] 本文",
+            LogFormat.formatLogLine(LogFormat.Level.WARN, "sync", "本文", instant)
+        )
+        // 🧯 原因チェーンはクラス名つきで ` ← ` 連結になる
+        val chained = RuntimeException(
+            "fetch failed",
+            IllegalStateException("bad state", java.io.IOException("disk full"))
+        )
+        eq(
+            "logformat describe error chain",
+            "fetch failed ← IllegalStateException: bad state ← IOException: disk full",
+            LogFormat.describeError(chained)
+        )
+        // 🧯 チェーンは最大 4 段で止まる
+        var deep: Throwable = RuntimeException("d5")
+        for (i in 4 downTo 0) deep = RuntimeException("d$i", deep)
+        eq("logformat describe error cap", 4, LogFormat.describeError(deep).split(" ← ").size)
+        // 🧯 message が無い例外はクラス名で表す
+        eq("logformat describe error no message", "RuntimeException", LogFormat.describeError(RuntimeException()))
     }
 
     println("tests: $passed passed, $failed failed")

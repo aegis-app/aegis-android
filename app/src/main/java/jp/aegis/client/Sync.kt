@@ -15,6 +15,7 @@ import jp.aegis.client.a2s.A2sParse
 import jp.aegis.client.a2s.EventStore
 import jp.aegis.client.a2s.NotifyPlanner
 import jp.aegis.client.briefing.Briefing
+import jp.aegis.client.log.AppLog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -112,7 +113,9 @@ object Sync {
         val events = try {
             A2sHttp.fetchEvents(url, token, "", Settings.lastSince(ctx), 50)
         } catch (e: Exception) {
-            return // 到達不能時は静かに終わる (次回に回収する)
+            // 📝 到達不能時はログだけ残して終わる (次回に回収する)
+            AppLog.error("sync", "イベント取得に失敗したため同期を終了する", e)
+            return
         }
         val store = EventStore()
         val notified = Settings.notifiedIds(ctx)
@@ -150,7 +153,9 @@ object Sync {
         val events = try {
             A2sHttp.fetchEvents(url, token, "", "", 50)
         } catch (e: Exception) {
-            return // 到達不能時は静かに終わる (次回に通知する)
+            // 📝 到達不能時はログだけ残して終わる (次回に通知する)
+            AppLog.error("sync", "イベント取得に失敗したためブリーフィングを終了する", e)
+            return
         }
         val summary = Briefing.summaryText(events, Settings.places(ctx))
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.JAPAN).format(Date())
