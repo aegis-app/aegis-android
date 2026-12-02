@@ -7,9 +7,10 @@ package jp.aegis.client.a2s
 // 種別ごとのペイロード。フィールド名と意味は A.A.S の公開契約そのままで、
 // 数値の欠落は null で表す (深さ不明 = null、0 = ごく浅い、のように区別する)
 // 📝 旧実装が詳細に扱った 5 種別 (quake / eew / tsunami / warning / typhoon) と
-// 避難情報 (evacuation、段階 4 で追加) は専用ペイロードを持ち、残りの 9 種別は
-// 表示行 (lines) を中心とした共通ペイロードで受ける
-// (A.A.S は全 15 種別を同じ封筒で配信するため)
+// 避難情報 (evacuation、段階 4 で追加)、カバレッジ拡張で追加した 3 種別
+// (quake-advisory / weather-info / power-outage) は専用ペイロードを持ち、
+// 残りの 9 種別は表示行 (lines) を中心とした共通ペイロードで受ける
+// (A.A.S は全 18 種別を同じ封筒で配信するため)
 
 // 📦 イベント共通封筒
 data class A2sEvent(
@@ -23,6 +24,9 @@ data class A2sEvent(
     val warning: WarningPayload? = null,
     val typhoon: TyphoonPayload? = null,
     val evacuation: EvacuationPayload? = null,
+    val quakeAdvisory: QuakeAdvisoryPayload? = null,
+    val weatherInfo: WeatherInfoPayload? = null,
+    val powerOutage: PowerOutagePayload? = null,
     val generic: GenericPayload? = null,
     val source: String = "",          // 主たる取り込み経路 ID (表示の出典帰属に使う)
     val sources: List<String> = emptyList() // 寄与した全経路 ID (出典帰属に使う)
@@ -46,8 +50,25 @@ data class QuakePayload(
     val points: List<QuakePoint>,
     val prefScales: List<PrefScale>,
     val originTime: String,  // 国外地震の発生時刻の原表記 (無ければ "")
-    val tsunamiText: String  // 津波コメント原文 (無ければ "")
+    val tsunamiText: String, // 津波コメント原文 (無ければ "")
+    val lg: QuakeLgInfo? = null // 長周期地震動の観測情報 (DMDSS 経路のみ。無ければ null)
 )
+
+// 📳 長周期地震動の観測情報 (VXSE62 由来)。階級は震度階級とは別の
+// 長周期地震動階級 (1〜4 の素の整数) で、震度コード表 (scaleLabel) へは
+// 通さない。category は読めなければ null で、表示には使わない
+data class QuakeLgInfo(
+    val maxLgInt: Int,       // イベント全体の最大長周期地震動階級
+    val category: Int?,      // 長周期地震動のカテゴリ (読めなければ null)
+    val areas: List<QuakeLgArea>,
+    val stations: List<QuakeLgStation>
+)
+
+// 📳 都道府県・区域ごとの最大長周期地震動階級
+data class QuakeLgArea(val pref: String, val name: String, val maxLgInt: Int)
+
+// 📳 観測点ごとの長周期地震動階級
+data class QuakeLgStation(val name: String, val lgInt: Int)
 
 // 📍 震度観測点 (isArea = true は地域代表点)
 data class QuakePoint(val pref: String, val name: String, val scale: Int, val isArea: Boolean)
@@ -73,11 +94,20 @@ data class EewPayload(
     val lon: Double?,
     val depthKm: Int?,
     val areaScales: List<EewAreaScale>,     // 地域別の予想震度
-    val areaArrivals: List<EewAreaArrival>  // 都道府県別の到達予想時刻
+    val areaArrivals: List<EewAreaArrival>, // 都道府県別の到達予想時刻
+    val lgForecast: LgForecast? = null      // 予想長周期地震動階級のイベント最大 (DMDSS 経路のみ)
 )
 
-// 🗾 地域別の予想震度 (scaleTo は予想の上限。null は上限なし)
-data class EewAreaScale(val pref: String, val name: String, val scale: Int, val scaleTo: Int?)
+// 📳 予想長周期地震動階級 (1〜4 の素の整数。震度階級ではない)。
+// to が null の場合は下限のみ判明している
+data class LgForecast(val from: Int, val to: Int?)
+
+// 🗾 地域別の予想震度 (scaleTo は予想の上限。null は上限なし)。
+// lgFrom / lgTo は区域ごとの予想長周期地震動階級 (概念が無い経路では null)
+data class EewAreaScale(
+    val pref: String, val name: String, val scale: Int, val scaleTo: Int?,
+    val lgFrom: Int? = null, val lgTo: Int? = null
+)
 
 // 🕐 都道府県別の主要動到達予想時刻 (JST 表記)
 data class EewAreaArrival(val pref: String, val arrivalTime: String)
@@ -87,7 +117,18 @@ data class TsunamiPayload(
     val time: String,        // 発表時刻 (JST 表記)
     val cancelled: Boolean,  // 解除かどうか
     val grade: String,       // 全体の格付け
-    val areas: List<TsunamiArea>
+    val areas: List<TsunamiArea>,
+    val observations: List<TsunamiObservation> = emptyList() // 観測値 (VTSE51 / VTSE52 由来)
+)
+
+// 🌊 津波の観測値 1 件。heightLabel は原文ラベル (例 "0.5m"、
+// 数値化できない場合は "微弱" 等) で、表示はラベルを優先する
+data class TsunamiObservation(
+    val station: String,     // 観測地点名
+    val observedAt: String,  // 観測時刻 (JST 表記)
+    val height: Double?,     // 観測された津波の高さ (m。読めなければ null)
+    val heightLabel: String, // 高さの原文ラベル
+    val offshore: Boolean    // 沖合観測 (VTSE52) かどうか
 )
 
 // 🏖️ 津波予報区ごとの情報
@@ -164,6 +205,68 @@ data class EvacuationDistrict(
     val people: Int?         // 対象人数 (ポータルが出さない場合は null)
 )
 
+// 🌏 地震関連の臨時・解説情報ペイロード (気象庁防災情報XML VYSE50〜52 /
+// VYSE60)。南海トラフ地震臨時情報・関連解説情報と北海道・三陸沖後発地震
+// 注意情報を 1 種別にまとめ、系統は category で区別する
+data class QuakeAdvisoryPayload(
+    val category: String,      // "nankai-temporary" | "nankai-commentary" | "hokkaido-sanriku"
+    val keyword: String?,      // 臨時情報のキーワード (巨大地震警戒 等。VYSE50 のみ、それ以外は null)
+    val office: String,        // 発表官署
+    val title: String,         // 標題
+    val headline: String,      // 見出し文
+    val text: String,          // 本文
+    val reportDatetime: String, // 発表日時 (ISO 8601 原表記)
+    val time: String           // 代表時刻 (= reportDatetime)
+)
+
+// 🌦️ 気象情報ペイロード (顕著な大雨に関する情報を除く気象情報電文と
+// 早期天候情報)。category は標題のキーワードからハブが導出した分類
+data class WeatherInfoPayload(
+    val office: String,        // 発表官署
+    val title: String,         // 標題
+    val category: String,      // 分類 (大雨 / 大雪・暴風雪 / 台風 / 高温 / 低温 / 少雨 / 早期天候 / その他)
+    val areas: List<String>,   // 対象地域
+    val reportDatetime: String, // 発表日時 (ISO 8601 原表記)
+    val time: String,          // 代表時刻 (= reportDatetime)
+    val headline: String,      // 見出し文
+    val text: String           // 本文
+)
+
+// 🔌 停電情報ペイロード (事業者×都道府県で 1 件)。電文ストリームでは
+// なく電力会社の公開ページの巡回由来で、recovered はハブが配信専用に
+// 生成する (同じ key で届く更新として保持し「復旧」表示にする)
+data class PowerOutagePayload(
+    val utilityId: String,     // 事業者 ID (tepco-pg 等の 9 事業者)
+    val utilityName: String,   // 事業者名 (表示用)
+    val prefCode: String,      // 都道府県コード (JIS X 0401 の 2 桁)
+    val prefName: String,      // 都道府県名
+    val status: String,        // "ongoing" (停電中) | "recovered" (全復旧)
+    val municipalities: List<PowerOutageMunicipality>,
+    val totalHouseholds: Int?, // 県内の合計停電戸数 (数値が 1 件も取れない場合は null)
+    val totalHouseholdsLabel: String, // 合計の表示用文字列 (例 "約1,240軒"。合計が null の場合は "")
+    val reportedAt: String?,   // 出典データの時点 (ISO 8601。出典に時刻が無い場合は null)
+    val time: String,          // 代表時刻 (= reportedAt。無い場合は "")
+    val sourceUrl: String,     // 出典ページの URL
+    val transition: String?    // 遷移の注記 (occurred / grew / shrank / changed / recovered。配信時のみ)
+)
+
+// 🏙️ 市区町村単位の停電内訳
+data class PowerOutageMunicipality(
+    val name: String,          // 市区町村名 (出典の表記のまま)
+    val households: Int?,      // 停電戸数 (出典が出さない場合は null)
+    val householdsLabel: String, // 表示用の戸数文字列 (例 "約200軒" / "10戸未満")
+    val lessThan: Boolean,     // 「未満」表記かどうか
+    val districts: List<PowerOutageDistrict> // 地区別内訳 (出典にある場合のみ)
+)
+
+// 🏘️ 地区 (町域) 単位の停電内訳
+data class PowerOutageDistrict(
+    val name: String,
+    val households: Int?,
+    val householdsLabel: String,
+    val lessThan: Boolean
+)
+
 // 📄 詳細ペイロードを持たない種別 (flood / sediment / tornado / record-rain /
 // linear-rain / volcano / river / dam / heat) の共通ペイロード
 data class GenericPayload(
@@ -208,6 +311,9 @@ fun kindLabel(kind: String): String = when (kind) {
     "dam" -> "ダム放流"
     "heat" -> "熱中症"
     "evacuation" -> "避難情報"
+    "quake-advisory" -> "地震関連情報"
+    "weather-info" -> "気象情報"
+    "power-outage" -> "停電情報"
     else -> kind
 }
 
@@ -302,9 +408,52 @@ fun evacuationDistrictLines(
 fun evacuationSourceLabel(e: EvacuationPayload): String =
     if (e.official) e.prefName + "防災ポータル" else "Yahoo!天気・災害"
 
-// 📝 A.A.S が配信する全 15 種別
+// ========================================
+// 📳 長周期地震動階級の表記
+// ========================================
+// 📝 長周期地震動階級は 1〜4 の素の整数で、震度階級表 (scaleLabel) とは
+// 別物。範囲外の値は「不明」とし、生の数値を階級として出さない
+fun lgIntLabel(lgInt: Int): String = if (lgInt in 1..4) "階級" + lgInt else "不明"
+
+// 📝 EEW の予想長周期地震動階級の表記 (上限がある場合だけ範囲で出す)
+fun lgForecastLabel(f: LgForecast): String =
+    if (f.to != null && f.to != f.from) lgIntLabel(f.from) + "〜" + lgIntLabel(f.to) else lgIntLabel(f.from)
+
+// ========================================
+// 🌏 地震関連情報・🌦️ 気象情報・🔌 停電情報のラベル表
+// ========================================
+
+// 🌏 地震関連情報の系統ラベル。表に無い category は中立な「地震関連情報」
+fun quakeAdvisoryCategoryLabel(category: String): String = when (category) {
+    "nankai-temporary" -> "南海トラフ地震臨時情報"
+    "nankai-commentary" -> "南海トラフ地震関連解説情報"
+    "hokkaido-sanriku" -> "北海道・三陸沖後発地震注意情報"
+    else -> "地震関連情報"
+}
+
+// 🔌 停電の状態ラベル
+fun powerOutageStatusLabel(status: String): String = when (status) {
+    "recovered" -> "復旧"
+    else -> "停電中"
+}
+
+// 🔌 停電の遷移ラベル。表に無い値・欠落は "" (表示しない)
+fun powerOutageTransitionLabel(transition: String?): String = when (transition) {
+    "occurred" -> "新規発生"
+    "grew" -> "増加"
+    "shrank" -> "減少（一部復旧）"
+    "changed" -> "内訳変更"
+    "recovered" -> "全復旧"
+    else -> ""
+}
+
+// 📋 停電市区町村の表示行の上限 (避難情報の地区と同じ作法)。
+// 残りは表示側で「ほかN市区町村」とする
+const val POWER_OUTAGE_MUNICIPALITY_LIMIT = 10
+
+// 📝 A.A.S が配信する全 18 種別
 val A2S_KINDS: List<String> = listOf(
     "quake", "eew", "tsunami", "warning", "typhoon", "flood", "sediment",
     "tornado", "record-rain", "linear-rain", "volcano", "river", "dam", "heat",
-    "evacuation"
+    "evacuation", "quake-advisory", "weather-info", "power-outage"
 )

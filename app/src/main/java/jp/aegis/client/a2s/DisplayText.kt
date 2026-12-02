@@ -20,6 +20,9 @@ object DisplayText {
             " 警報・注意報"
         "typhoon" -> "🌀 台風 " + (ev.typhoon?.name ?: "")
         "evacuation" -> evacuationTitle(ev.evacuation)
+        "quake-advisory" -> quakeAdvisoryTitle(ev.quakeAdvisory)
+        "weather-info" -> weatherInfoTitle(ev.weatherInfo)
+        "power-outage" -> powerOutageTitle(ev.powerOutage)
         else -> {
             val g = ev.generic
             val t = if (g != null && g.title.isNotEmpty()) g.title else kindLabel(ev.kind)
@@ -36,6 +39,9 @@ object DisplayText {
             "warning" -> warningBody(ev.warning)
             "typhoon" -> typhoonBody(ev.typhoon)
             "evacuation" -> evacuationBody(ev.evacuation)
+            "quake-advisory" -> quakeAdvisoryBody(ev.quakeAdvisory)
+            "weather-info" -> weatherInfoBody(ev.weatherInfo)
+            "power-outage" -> powerOutageBody(ev.powerOutage)
             else -> genericBody(ev.generic)
         }
         val attr = attributionLine(ev)
@@ -72,6 +78,7 @@ object DisplayText {
         "eew" -> "出典: 気象庁 緊急地震速報（" + (if (ev.eew?.isWarn == true) "警報" else "予報") + "）｜A.A.S 編集電文"
         "tsunami" -> "出典: 気象庁・P2P地震情報（津波情報）｜A.A.S 編集電文"
         "evacuation" -> "出典: 都道府県防災ポータル｜A.A.S 編集電文"
+        "power-outage" -> "出典: " + (ev.powerOutage?.utilityName?.ifEmpty { "電力会社" } ?: "電力会社") + "｜A.A.S 編集電文"
         "river", "dam" -> "出典: 国土交通省 川の防災情報｜A.A.S 編集電文"
         "heat" -> "出典: 環境省熱中症予防情報サイトからの提供情報を利用｜A.A.S 編集電文"
         else -> "出典: 気象庁｜A.A.S 編集電文"
@@ -100,6 +107,22 @@ object DisplayText {
         ).append('\n')
         sb.append("津波: ").append(tsunamiKindLabel(q.tsunamiKind, q.foreign)).append('\n')
         if (q.tsunamiText.isNotEmpty()) sb.append(q.tsunamiText).append('\n')
+        // 📳 長周期地震動の観測情報 (ある場合のみ。階級は震度とは別の
+        // 長周期地震動階級で、素の整数の階級表記で出す)
+        val lg = q.lg
+        if (lg != null) {
+            sb.append("長周期地震動: 最大 ").append(lgIntLabel(lg.maxLgInt)).append('\n')
+            if (lg.areas.isNotEmpty()) {
+                sb.append("各地の長周期地震動: ")
+                sb.append(lg.areas.take(12).joinToString("、") { it.name + " " + lgIntLabel(it.maxLgInt) })
+                sb.append('\n')
+            }
+            if (lg.stations.isNotEmpty()) {
+                sb.append("観測点の長周期地震動: ")
+                sb.append(lg.stations.take(12).joinToString("、") { it.name + " " + lgIntLabel(it.lgInt) })
+                sb.append('\n')
+            }
+        }
         // 🗾 県別の最大震度 (地域点があればそちらを優先し、無ければ prefScales)
         val areaPoints = q.points.filter { it.isArea }
         if (areaPoints.isNotEmpty()) {
@@ -136,6 +159,20 @@ object DisplayText {
         sb.append("発生: ").append(e.originTime).append('\n')
         sb.append("震源: ").append(e.hypocenter.ifEmpty { "不明" }).append('\n')
         sb.append("推定最大震度: ").append(scaleLabel(e.estScale)).append('\n')
+        // 📳 予想長周期地震動階級 (ある場合のみ。震度とは別の階級)
+        val lgForecast = e.lgForecast
+        if (lgForecast != null) {
+            sb.append("予想長周期地震動: ").append(lgForecastLabel(lgForecast)).append('\n')
+        }
+        val lgAreas = e.areaScales.filter { it.lgFrom != null }
+        if (lgAreas.isNotEmpty()) {
+            sb.append("区域別の予想長周期地震動: ")
+            sb.append(lgAreas.take(12).joinToString("、") { a ->
+                val f = LgForecast(a.lgFrom!!, a.lgTo)
+                a.name + " " + lgForecastLabel(f)
+            })
+            sb.append('\n')
+        }
         if (e.serial != null) {
             sb.append("第").append(e.serial).append("報")
             if (e.isFinal) sb.append(" (最終報)")
@@ -179,7 +216,9 @@ object DisplayText {
     fun tsunamiBody(t: TsunamiPayload?): String {
         if (t == null) return ""
         if (t.cancelled) return "津波警報・注意報は解除されました。"
-        if (t.areas.isEmpty()) return "現在、発表されている津波警報・注意報はありません。"
+        if (t.areas.isEmpty() && t.observations.isEmpty()) {
+            return "現在、発表されている津波警報・注意報はありません。"
+        }
         val sb = StringBuilder()
         for (a in t.areas) {
             sb.append(a.name)
@@ -189,6 +228,18 @@ object DisplayText {
             if (height != null) sb.append(" / ").append(height)
             if (a.arrivalLabel != null) sb.append(" / 到達 ").append(a.arrivalLabel)
             sb.append('\n')
+        }
+        // 🌊 観測値 (ある場合のみ)。高さは原文ラベルを優先し、無ければ数値
+        if (t.observations.isNotEmpty()) {
+            sb.append("観測値:\n")
+            for (o in t.observations) {
+                sb.append(o.station)
+                if (o.offshore) sb.append("（沖合）")
+                val h = o.heightLabel.ifEmpty { o.height?.let { trimNum(it) + "m" } ?: "" }
+                if (h.isNotEmpty()) sb.append(" ").append(h)
+                if (o.observedAt.isNotEmpty()) sb.append(" / ").append(o.observedAt)
+                sb.append('\n')
+            }
         }
         sb.append("発表: ").append(t.time)
         return sb.toString()
@@ -271,6 +322,88 @@ object DisplayText {
         if (e.sourceUrl.isNotEmpty()) {
             sb.append("出典: ").append(evacuationSourceLabel(e)).append(' ').append(e.sourceUrl)
         }
+        return sb.toString().trim()
+    }
+
+    // ----------------------------------------
+    // 🌏 地震関連情報 / 🌦️ 気象情報 / 🔌 停電情報
+    // ----------------------------------------
+    // 📝 いずれも発表のみの種別なので時刻は「発表」で出す
+
+    fun quakeAdvisoryTitle(a: QuakeAdvisoryPayload?): String {
+        if (a == null) return "🌏 地震関連情報"
+        val base = quakeAdvisoryCategoryLabel(a.category)
+        return if (a.keyword != null) "🌏 " + base + "（" + a.keyword + "）" else "🌏 " + base
+    }
+
+    fun quakeAdvisoryBody(a: QuakeAdvisoryPayload?): String {
+        if (a == null) return ""
+        val sb = StringBuilder()
+        if (a.title.isNotEmpty()) sb.append(a.title).append('\n')
+        if (a.headline.isNotEmpty()) sb.append(a.headline).append('\n')
+        if (a.text.isNotEmpty()) sb.append(a.text).append('\n')
+        val at = a.reportDatetime.ifEmpty { a.time }
+        if (at.isNotEmpty()) sb.append("発表: ").append(at)
+        return sb.toString().trim()
+    }
+
+    fun weatherInfoTitle(w: WeatherInfoPayload?): String {
+        if (w == null) return "🌦️ 気象情報"
+        return "🌦️ " + w.title.ifEmpty { "気象情報" }
+    }
+
+    fun weatherInfoBody(w: WeatherInfoPayload?): String {
+        if (w == null) return ""
+        val sb = StringBuilder()
+        if (w.headline.isNotEmpty()) sb.append(w.headline).append('\n')
+        if (w.areas.isNotEmpty()) sb.append("対象地域: ").append(w.areas.joinToString("、")).append('\n')
+        if (w.text.isNotEmpty()) sb.append(w.text).append('\n')
+        val at = w.reportDatetime.ifEmpty { w.time }
+        if (at.isNotEmpty()) sb.append("発表: ").append(at)
+        return sb.toString().trim()
+    }
+
+    fun powerOutageTitle(o: PowerOutagePayload?): String {
+        if (o == null) return "🔌 停電情報"
+        return if (o.status == "recovered") {
+            "🔌 停電情報 復旧 " + o.prefName
+        } else {
+            "🔌 停電情報 " + o.prefName + " " + o.totalHouseholdsLabel
+        }
+    }
+
+    fun powerOutageBody(o: PowerOutagePayload?): String {
+        if (o == null) return ""
+        val sb = StringBuilder()
+        sb.append("事業者: ").append(o.utilityName).append('\n')
+        sb.append("状態: ").append(powerOutageStatusLabel(o.status))
+        val tr = powerOutageTransitionLabel(o.transition)
+        if (tr.isNotEmpty()) sb.append("（").append(tr).append("）")
+        sb.append('\n')
+        if (o.status != "recovered") {
+            if (o.totalHouseholdsLabel.isNotEmpty()) {
+                sb.append("合計: ").append(o.totalHouseholdsLabel).append('\n')
+            }
+            if (o.municipalities.isNotEmpty()) {
+                val shown = o.municipalities.take(POWER_OUTAGE_MUNICIPALITY_LIMIT)
+                sb.append("停電中の市区町村（").append(o.municipalities.size).append("件）:\n")
+                for (m in shown) {
+                    sb.append(m.name)
+                    if (m.householdsLabel.isNotEmpty()) sb.append(" ").append(m.householdsLabel)
+                    sb.append('\n')
+                    for (d in m.districts) {
+                        sb.append("　").append(d.name)
+                        if (d.householdsLabel.isNotEmpty()) sb.append(" ").append(d.householdsLabel)
+                        sb.append('\n')
+                    }
+                }
+                val rest = o.municipalities.size - shown.size
+                if (rest > 0) sb.append("ほか").append(rest).append("市区町村\n")
+            }
+        }
+        val at = o.reportedAt ?: o.time
+        if (at.isNotEmpty()) sb.append("時点: ").append(at).append('\n')
+        if (o.sourceUrl.isNotEmpty()) sb.append("出典ページ: ").append(o.sourceUrl)
         return sb.toString().trim()
     }
 

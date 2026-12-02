@@ -8,7 +8,9 @@ package jp.aegis.client.a2s
 // - SSE 再生分 (replay) と重複分は絶対に通知しない (再接続のたびに鳴らさない)
 // - 地震は設定した震度しきい値以上だけ、警報は重要度モードに従う
 // - EEW は鮮度 (15分) を満たし、警報または推定震度4以上、取消は常に対象
-// - 津波は発表・解除とも常に対象、台風・共通種別・避難情報は表示のみ
+// - 津波は発表・解除とも常に対象、台風・共通種別・避難情報と
+//   カバレッジ拡張の 3 種別 (quake-advisory / weather-info /
+//   power-outage) は表示のみ (判断記録は DESIGN.md)
 object NotifyPlanner {
 
     // ⚙️ 警報の通知モード
@@ -40,7 +42,7 @@ object NotifyPlanner {
             "eew" -> eewPlan(ev, nowMillis)
             "tsunami" -> tsunamiPlan(ev)
             "warning" -> warningPlan(ev, warnMode)
-            else -> null // 台風・共通種別・避難情報は表示のみ
+            else -> null // 台風・共通種別・避難情報・拡張 3 種別は表示のみ
         }
     }
 
