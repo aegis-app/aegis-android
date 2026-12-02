@@ -49,7 +49,7 @@ from A.A.S — there is no direct P2P / Wolfx fallback.
 - **Briefing tab**: "current summary" card (active warnings per place,
   tsunami state, latest quake, typhoon), a pinned fresh-EEW card, and
   per-place weather (JMA forecast + Open-Meteo current conditions)
-- **Events tab**: all received events (18 A.A.S kinds), newest first, with
+- **Events tab**: all received events (19 A.A.S kinds), newest first, with
   detail dialogs; live-updated over SSE while visible
 - **Settings tab**: A.A.S URL/token, connection test (`GET /v1/status`),
   background sync (interval, quake scale threshold, warning mode),
