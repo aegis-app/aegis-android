@@ -16,12 +16,14 @@ import jp.aegis.client.a2s.A2S_KINDS
 import jp.aegis.client.a2s.evacuationColor
 import jp.aegis.client.a2s.evacuationDistrictLines
 import jp.aegis.client.a2s.evacuationLevelLabel
+import jp.aegis.client.a2s.kindLabel
 import jp.aegis.client.a2s.lgForecastLabel
 import jp.aegis.client.a2s.lgIntLabel
 import jp.aegis.client.a2s.powerOutageStatusLabel
 import jp.aegis.client.a2s.powerOutageTransitionLabel
 import jp.aegis.client.a2s.quakeAdvisoryCategoryLabel
 import jp.aegis.client.a2s.quakeKindLabel
+import jp.aegis.client.a2s.telecomOutageStatusLabel
 import jp.aegis.client.a2s.reconnectBackoffMs
 import jp.aegis.client.a2s.scaleLabel
 import jp.aegis.client.a2s.tsunamiGradeLabel
@@ -151,6 +153,34 @@ private fun powerOutageJson(
      "totalHouseholdsLabel":"約200軒","reportedAt":"2026-11-29T06:00:00+09:00",
      "time":"2026-11-29T06:00:00+09:00","sourceUrl":"https://example.invalid/tepco-outage",
      "transition":$transition}
+""".trimIndent()
+}
+
+// 📦 テスト用の通信障害イベント JSON (ハブの TelecomOutageEvent の形)。
+// docomo はエリアごとに状態を持ち、startedAt は検知時刻が入る。
+// reportedAt は docomo では null のため、既定は "null" リテラルにする
+private fun telecomOutageJson(
+    updatedAt: String,
+    carrier: String = "docomo",
+    carrierName: String = "NTTドコモ",
+    status: String = "degraded",
+    startedAt: String = "\"2026-11-29T05:30:00+09:00\"",
+    endedAt: String = "null",
+    reportedAt: String = "null",
+    areaCount: Int = 2,
+    areaStatus: String = "\"down\""
+): String {
+    val areas = (1..areaCount).joinToString(",") { i ->
+        "{\"name\":\"県" + i + "\",\"status\":$areaStatus}"
+    }
+    return """
+    {"kind":"telecom-outage","key":"telecom-outage:$carrier","updatedAt":"$updatedAt",
+     "receivedAt":"2026-11-29T00:00:00.000Z","source":"telecom-outage","sources":["telecom-outage"],
+     "carrier":"$carrier","carrierName":"$carrierName","status":"$status",
+     "areas":[$areas],"startedAt":$startedAt,"endedAt":$endedAt,
+     "detail":"音声通話・データ通信が利用しづらい状況が発生しています",
+     "reportedAt":$reportedAt,"time":"2026-11-29T05:30:00+09:00",
+     "sourceUrl":"https://example.invalid/docomo-outage"}
 """.trimIndent()
 }
 
@@ -648,6 +678,77 @@ fun main() {
         check("outage recovered never notifies", NotifyPlanner.plan(recovered, false, true, 0L, 10, 2) == null)
     }
 
+    // ----------------------------------------
+    // 📶 通信障害 (telecom-outage): 変換・表示・通知しないこと・復旧の保持
+    // ----------------------------------------
+    run {
+        eq("telecom status degraded", "利用しづらい", telecomOutageStatusLabel("degraded"))
+        eq("telecom status down", "利用不可", telecomOutageStatusLabel("down"))
+        eq("telecom status recovered", "復旧", telecomOutageStatusLabel("recovered"))
+        eq("telecom status unknown", "通信障害", telecomOutageStatusLabel("something-new"))
+        eq("telecom kind label", "通信障害", kindLabel("telecom-outage"))
+        val tel = A2sParse.eventFromJsonString(telecomOutageJson("2026-11-29T00:00:00.000Z"))!!
+        eq("telecom kind", "telecom-outage", tel.kind)
+        eq("telecom carrier", "docomo", tel.telecomOutage!!.carrier)
+        eq("telecom carrier name", "NTTドコモ", tel.telecomOutage!!.carrierName)
+        eq("telecom areas", 2, tel.telecomOutage!!.areas.size)
+        eq("telecom area name", "県1", tel.telecomOutage!!.areas[0].name)
+        eq("telecom area status", "down", tel.telecomOutage!!.areas[0].status)
+        eq("telecom startedAt", "2026-11-29T05:30:00+09:00", tel.telecomOutage!!.startedAt)
+        check("telecom endedAt null", tel.telecomOutage!!.endedAt == null)
+        check("telecom reportedAt null", tel.telecomOutage!!.reportedAt == null)
+        eq("telecom title display", "📶 通信障害 NTTドコモ 利用しづらい", DisplayText.title(tel))
+        val telBody = DisplayText.body(tel)
+        check("telecom body has carrier", telBody.contains("事業者: NTTドコモ"))
+        check("telecom body has status", telBody.contains("状態: 利用しづらい"))
+        check("telecom body has area with status", telBody.contains("県1（利用不可）"))
+        check("telecom body has detail", telBody.contains("概要: 音声通話・データ通信が利用しづらい状況が発生しています"))
+        check("telecom body has started", telBody.contains("発生: 2026-11-29T05:30:00+09:00"))
+        check("telecom body omits ended when null", !telBody.contains("復旧:"))
+        check("telecom body omits reported when null", !telBody.contains("掲載:"))
+        eq("telecom attribution names carrier", "出典: NTTドコモ｜A.A.S 編集電文",
+            DisplayText.attributionLine(tel))
+        check("telecom missing carrier name invalid", A2sParse.eventFromJsonString(
+            telecomOutageJson("2026-11-29T00:00:00.000Z").replace("NTTドコモ", "")
+        ) == null)
+        // 📶 docomo 以外はエリアに状態が付かない (出典に行ごとの状態が無い)
+        val rakuten = A2sParse.eventFromJsonString(
+            telecomOutageJson(
+                "2026-11-29T00:00:00.000Z", carrier = "rakuten", carrierName = "楽天モバイル",
+                status = "down", areaStatus = "null",
+                reportedAt = "\"2026-11-29T06:00:00+09:00\""
+            )
+        )!!
+        check("telecom rakuten area status null", rakuten.telecomOutage!!.areas[0].status == null)
+        eq("telecom rakuten title", "📶 通信障害 楽天モバイル 利用不可", DisplayText.title(rakuten))
+        val rakutenBody = DisplayText.body(rakuten)
+        check("telecom rakuten area has no status", rakutenBody.contains("県1") && !rakutenBody.contains("県1（"))
+        check("telecom rakuten body has reported", rakutenBody.contains("掲載: 2026-11-29T06:00:00+09:00"))
+        // 📋 エリアは 10 件で打ち切り、残りは「ほかNエリア」
+        val manyTel = A2sParse.eventFromJsonString(
+            telecomOutageJson("2026-11-29T00:00:00.000Z", areaCount = 12)
+        )!!
+        check("telecom body area cap note", DisplayText.body(manyTel).contains("ほか2エリア"))
+        // 🔄 復旧は除去ではなく更新として保持され「復旧」表示になる
+        val telRecovered = A2sParse.eventFromJsonString(
+            telecomOutageJson(
+                "2026-11-29T01:00:00.000Z", status = "recovered",
+                endedAt = "\"2026-11-29T07:00:00+09:00\""
+            )
+        )!!
+        eq("telecom recovered title", "📶 通信障害 復旧 NTTドコモ", DisplayText.title(telRecovered))
+        check("telecom recovered body has ended",
+            DisplayText.body(telRecovered).contains("復旧: 2026-11-29T07:00:00+09:00"))
+        val telStore = EventStore()
+        eq("telecom ingest new", EventStore.IngestResult.NEW, telStore.ingest(tel))
+        eq("telecom recovered is update", EventStore.IngestResult.UPDATED, telStore.ingest(telRecovered))
+        eq("telecom recovered kept", 1, telStore.byKind("telecom-outage").size)
+        eq("telecom stored status recovered", "recovered",
+            telStore.byKind("telecom-outage")[0].telecomOutage!!.status)
+        check("telecom never notifies", NotifyPlanner.plan(tel, false, true, 0L, 10, 2) == null)
+        check("telecom recovered never notifies", NotifyPlanner.plan(telRecovered, false, true, 0L, 10, 2) == null)
+    }
+
     // 🏠 避難情報 (段階 4): 変換・表示・ライフサイクル
     // ----------------------------------------
     run {
@@ -733,14 +834,15 @@ fun main() {
     }
 
     // ----------------------------------------
-    // 🚫 全 18 種別の無言破棄がないこと (parse → 表示を通す)
+    // 🚫 全 19 種別の無言破棄がないこと (parse → 表示を通す)
     // ----------------------------------------
     run {
-        eq("18 kinds registered", 18, A2S_KINDS.size)
+        eq("19 kinds registered", 19, A2S_KINDS.size)
         check("evacuation registered", "evacuation" in A2S_KINDS)
         check("quake-advisory registered", "quake-advisory" in A2S_KINDS)
         check("weather-info registered", "weather-info" in A2S_KINDS)
         check("power-outage registered", "power-outage" in A2S_KINDS)
+        check("telecom-outage registered", "telecom-outage" in A2S_KINDS)
         val upd = "2026-11-26T03:00:10.000Z"
         val samples = linkedMapOf(
             "quake" to quakeJson(upd),
@@ -760,7 +862,8 @@ fun main() {
             "evacuation" to evacuationJson(upd),
             "quake-advisory" to quakeAdvisoryJson(upd),
             "weather-info" to weatherInfoJson(upd),
-            "power-outage" to powerOutageJson(upd)
+            "power-outage" to powerOutageJson(upd),
+            "telecom-outage" to telecomOutageJson(upd)
         )
         // 共通ペイロード 9 種別は title / lines の最小形で通す
         for (kind in listOf(
@@ -770,7 +873,7 @@ fun main() {
             samples[kind] = """{"kind":"$kind","key":"${kind}:1","updatedAt":"$upd","receivedAt":"$upd",
                 "title":"テスト情報","lines":["テスト行"],"time":"2026/11/26 12:00:00","released":false}"""
         }
-        eq("18 samples prepared", 18, samples.size)
+        eq("19 samples prepared", 19, samples.size)
         val store = EventStore()
         for ((kind, json) in samples) {
             val parsed = A2sParse.eventFromJsonString(json)
@@ -782,7 +885,7 @@ fun main() {
             check("no silent discard: $kind title", DisplayText.title(parsed).isNotEmpty())
             check("no silent discard: $kind body", DisplayText.body(parsed).isNotEmpty())
         }
-        eq("all 18 kinds stored", 18, store.snapshot().size)
+        eq("all 19 kinds stored", 19, store.snapshot().size)
     }
 
     // ----------------------------------------

@@ -10,7 +10,8 @@ package jp.aegis.client.a2s
 // - EEW は鮮度 (15分) を満たし、警報または推定震度4以上、取消は常に対象
 // - 津波は発表・解除とも常に対象、台風・共通種別・避難情報と
 //   カバレッジ拡張の 3 種別 (quake-advisory / weather-info /
-//   power-outage) は表示のみ (判断記録は DESIGN.md)
+//   power-outage) と通信障害 (telecom-outage) は表示のみ
+//   (判断記録は DESIGN.md)
 object NotifyPlanner {
 
     // ⚙️ 警報の通知モード
@@ -42,7 +43,7 @@ object NotifyPlanner {
             "eew" -> eewPlan(ev, nowMillis)
             "tsunami" -> tsunamiPlan(ev)
             "warning" -> warningPlan(ev, warnMode)
-            else -> null // 台風・共通種別・避難情報・拡張 3 種別は表示のみ
+            else -> null // 台風・共通種別・避難情報・拡張 3 種別・通信障害は表示のみ
         }
     }
 
