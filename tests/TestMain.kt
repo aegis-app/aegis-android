@@ -16,6 +16,11 @@ import jp.aegis.client.a2s.A2S_KINDS
 import jp.aegis.client.a2s.evacuationColor
 import jp.aegis.client.a2s.evacuationDistrictLines
 import jp.aegis.client.a2s.evacuationLevelLabel
+import jp.aegis.client.a2s.lgForecastLabel
+import jp.aegis.client.a2s.lgIntLabel
+import jp.aegis.client.a2s.powerOutageStatusLabel
+import jp.aegis.client.a2s.powerOutageTransitionLabel
+import jp.aegis.client.a2s.quakeAdvisoryCategoryLabel
 import jp.aegis.client.a2s.quakeKindLabel
 import jp.aegis.client.a2s.reconnectBackoffMs
 import jp.aegis.client.a2s.scaleLabel
@@ -102,6 +107,50 @@ private fun evacuationJson(
      "announcedAt":"2026/11/29 06:30","time":"2026/11/29 06:30",
      "districts":[$districts],"totalHouseholds":1083,"totalPeople":2089,
      "official":$official,"sourceUrl":"$sourceUrl"}
+""".trimIndent()
+}
+
+// 📦 テスト用の地震関連情報イベント JSON (ハブの QuakeAdvisoryEvent の形)
+private fun quakeAdvisoryJson(
+    updatedAt: String,
+    category: String = "nankai-temporary",
+    keyword: String = "\"巨大地震警戒\""
+): String = """
+    {"kind":"quake-advisory","key":"quake-advisory:気象庁:2026-11-29T06:00:00+09:00","updatedAt":"$updatedAt",
+     "receivedAt":"2026-11-29T00:00:00.000Z","source":"jma-xml","sources":["jma-xml"],
+     "category":"$category","keyword":$keyword,"office":"気象庁",
+     "title":"南海トラフ地震臨時情報（巨大地震警戒）","headline":"南海トラフ地震臨時情報が発表されました",
+     "text":"本文テキスト","reportDatetime":"2026-11-29T06:00:00+09:00","time":"2026-11-29T06:00:00+09:00"}
+""".trimIndent()
+
+// 📦 テスト用の気象情報イベント JSON (ハブの WeatherInfoEvent の形)
+private fun weatherInfoJson(updatedAt: String): String = """
+    {"kind":"weather-info","key":"weather-info:水戸地方気象台:2026-11-29T06:00:00+09:00","updatedAt":"$updatedAt",
+     "receivedAt":"2026-11-29T00:00:00.000Z","source":"jma-xml","sources":["jma-xml"],
+     "office":"水戸地方気象台","title":"大雨に関する茨城県気象情報","category":"大雨",
+     "areas":["茨城県"],"reportDatetime":"2026-11-29T06:00:00+09:00","time":"2026-11-29T06:00:00+09:00",
+     "headline":"大雨に関する見出し","text":"気象情報の本文"}
+""".trimIndent()
+
+// 📦 テスト用の停電情報イベント JSON (ハブの PowerOutageEvent の形)
+private fun powerOutageJson(
+    updatedAt: String,
+    status: String = "ongoing",
+    transition: String = "\"occurred\"",
+    municipalityCount: Int = 2
+): String {
+    val municipalities = (1..municipalityCount).joinToString(",") { i ->
+        "{\"name\":\"市" + i + "\",\"households\":100,\"householdsLabel\":\"約100軒\",\"lessThan\":false," +
+            "\"districts\":[{\"name\":\"地区" + i + "\",\"households\":40,\"householdsLabel\":\"約40軒\",\"lessThan\":false}]}"
+    }
+    return """
+    {"kind":"power-outage","key":"power-outage:tepco-pg:12","updatedAt":"$updatedAt",
+     "receivedAt":"2026-11-29T00:00:00.000Z","source":"power-outage","sources":["power-outage"],
+     "utilityId":"tepco-pg","utilityName":"東京電力パワーグリッド","prefCode":"12","prefName":"千葉県",
+     "status":"$status","municipalities":[$municipalities],"totalHouseholds":200,
+     "totalHouseholdsLabel":"約200軒","reportedAt":"2026-11-29T06:00:00+09:00",
+     "time":"2026-11-29T06:00:00+09:00","sourceUrl":"https://example.invalid/tepco-outage",
+     "transition":$transition}
 """.trimIndent()
 }
 
@@ -433,6 +482,172 @@ fun main() {
     }
 
     // ----------------------------------------
+    // 📳 長周期地震動 (カバレッジ拡張): EEW 予想・地震観測・津波観測値
+    // ----------------------------------------
+    run {
+        // 📌 階級は 1〜4 の素の整数で、震度表 (scaleLabel) とは別物
+        eq("lg label 1", "階級1", lgIntLabel(1))
+        eq("lg label 4", "階級4", lgIntLabel(4))
+        eq("lg label out of range", "不明", lgIntLabel(5))
+        eq("lg label zero", "不明", lgIntLabel(0))
+
+        // 🚨 EEW: lgForecast と区域別 lgFrom / lgTo の変換と表示
+        val eewLgJson = eewJson("2026-11-26T03:00:10.000Z")
+            .replace(
+                "\"scale\":45,\"scaleTo\":50}",
+                "\"scale\":45,\"scaleTo\":50,\"lgFrom\":2,\"lgTo\":3}"
+            )
+            .replace(
+                "\"areaArrivals\"",
+                "\"lgForecast\":{\"from\":2,\"to\":3},\"areaArrivals\""
+            )
+        val eewLg = A2sParse.eventFromJsonString(eewLgJson)!!
+        eq("eew lgForecast from", 2, eewLg.eew!!.lgForecast!!.from)
+        eq("eew lgForecast to", 3, eewLg.eew!!.lgForecast!!.to)
+        eq("eew area lgFrom", 2, eewLg.eew!!.areaScales[0].lgFrom)
+        eq("eew area lgTo", 3, eewLg.eew!!.areaScales[0].lgTo)
+        eq("lg forecast label range", "階級2〜階級3", lgForecastLabel(eewLg.eew!!.lgForecast!!))
+        val eewBodyLg = DisplayText.eewBody(eewLg.eew, emptyList())
+        check("eew body shows lg forecast", eewBodyLg.contains("予想長周期地震動: 階級2〜階級3"))
+        check("eew body shows area lg", eewBodyLg.contains("茨城県南部 階級2〜階級3"))
+        // 📌 欠落時は null で、表示行も出ない (未知を階級として出さない)
+        val eewPlain = A2sParse.eventFromJsonString(eewJson("2026-11-26T03:00:10.000Z"))!!
+        check("eew lgForecast absent is null", eewPlain.eew!!.lgForecast == null)
+        check("eew area lg absent is null", eewPlain.eew!!.areaScales[0].lgFrom == null)
+        check("eew body omits lg when absent", !DisplayText.eewBody(eewPlain.eew, emptyList()).contains("長周期"))
+
+        // 🌍 地震: 観測長周期地震動 (lg) の変換と表示
+        val quakeLgJson = quakeJson("2026-11-26T03:00:10.000Z")
+            .replace(
+                "\"originTime\":\"\",\"tsunamiText\":\"\"}",
+                "\"originTime\":\"\",\"tsunamiText\":\"\",\"lg\":{\"maxLgInt\":3,\"category\":1," +
+                    "\"areas\":[{\"pref\":\"茨城県\",\"name\":\"茨城県南部\",\"maxLgInt\":3}]," +
+                    "\"stations\":[{\"name\":\"水戸市\",\"lgInt\":2}]}}"
+            )
+        val quakeLg = A2sParse.eventFromJsonString(quakeLgJson)!!
+        eq("quake lg max", 3, quakeLg.quake!!.lg!!.maxLgInt)
+        eq("quake lg area", "茨城県南部", quakeLg.quake!!.lg!!.areas[0].name)
+        eq("quake lg station", 2, quakeLg.quake!!.lg!!.stations[0].lgInt)
+        val quakeLgBody = DisplayText.body(quakeLg)
+        check("quake body shows lg max", quakeLgBody.contains("長周期地震動: 最大 階級3"))
+        check("quake body shows lg area", quakeLgBody.contains("茨城県南部 階級3"))
+        check("quake body shows lg station", quakeLgBody.contains("水戸市 階級2"))
+        val quakePlain = A2sParse.eventFromJsonString(quakeJson("2026-11-26T03:00:10.000Z"))!!
+        check("quake lg absent is null", quakePlain.quake!!.lg == null)
+        check("quake body omits lg when absent", !DisplayText.body(quakePlain).contains("長周期"))
+
+        // 🌊 津波: 観測値 (沿岸・沖合) の変換と表示
+        val tObsJson = """
+            {"kind":"tsunami","key":"552:TSU3","updatedAt":"2026-11-26T03:00:10.000Z",
+             "receivedAt":"2026-11-26T03:00:10.000Z","time":"2026/11/26 12:00:00","cancelled":false,
+             "grade":"Warning","areas":[{"name":"茨城県","grade":"Warning","maxHeightLabel":"1m",
+             "maxHeightValue":1.0,"arrivalLabel":"12:40","firstHeightCondition":""}],
+             "observations":[
+               {"station":"大洗","observedAt":"2026/11/26 12:35:00","height":0.5,"heightLabel":"0.5m","offshore":false},
+               {"station":"茨城沖GPS","observedAt":"2026/11/26 12:30:00","height":null,"heightLabel":"微弱","offshore":true}]}
+        """.trimIndent()
+        val tObs = A2sParse.eventFromJsonString(tObsJson)!!
+        eq("tsunami observations count", 2, tObs.tsunami!!.observations.size)
+        eq("tsunami observation height", 0.5, tObs.tsunami!!.observations[0].height)
+        check("tsunami observation offshore", tObs.tsunami!!.observations[1].offshore)
+        val tObsBody = DisplayText.body(tObs)
+        check("tsunami body shows observation", tObsBody.contains("大洗 0.5m"))
+        check("tsunami body shows offshore observation", tObsBody.contains("茨城沖GPS（沖合） 微弱"))
+        val tPlain = A2sParse.eventFromJsonString(
+            """{"kind":"tsunami","key":"552:TSU4","updatedAt":"2026-11-26T03:00:10.000Z",
+                "receivedAt":"2026-11-26T03:00:10.000Z","time":"2026/11/26 12:00:00","cancelled":false,
+                "grade":"Warning","areas":[]}"""
+        )!!
+        eq("tsunami observations absent is empty", 0, tPlain.tsunami!!.observations.size)
+        check("tsunami body omits observations when absent", !DisplayText.body(tPlain).contains("観測値"))
+    }
+
+    // ----------------------------------------
+    // 🌏🌦️🔌 拡張 3 種別 (カバレッジ拡張): 変換・表示・通知しないこと
+    // ----------------------------------------
+    run {
+        // 🌏 地震関連情報
+        eq("advisory category temporary", "南海トラフ地震臨時情報", quakeAdvisoryCategoryLabel("nankai-temporary"))
+        eq("advisory category commentary", "南海トラフ地震関連解説情報", quakeAdvisoryCategoryLabel("nankai-commentary"))
+        eq("advisory category hokkaido", "北海道・三陸沖後発地震注意情報", quakeAdvisoryCategoryLabel("hokkaido-sanriku"))
+        eq("advisory category unknown", "地震関連情報", quakeAdvisoryCategoryLabel("something-new"))
+        val adv = A2sParse.eventFromJsonString(quakeAdvisoryJson("2026-11-29T00:00:00.000Z"))!!
+        eq("advisory kind", "quake-advisory", adv.kind)
+        eq("advisory keyword", "巨大地震警戒", adv.quakeAdvisory!!.keyword)
+        eq("advisory office", "気象庁", adv.quakeAdvisory!!.office)
+        eq("advisory title display", "🌏 南海トラフ地震臨時情報（巨大地震警戒）", DisplayText.title(adv))
+        val advBody = DisplayText.body(adv)
+        check("advisory body has headline", advBody.contains("南海トラフ地震臨時情報が発表されました"))
+        check("advisory body has text", advBody.contains("本文テキスト"))
+        check("advisory body announced as 発表", advBody.contains("発表: 2026-11-29T06:00:00+09:00"))
+        val commentary = A2sParse.eventFromJsonString(
+            quakeAdvisoryJson("2026-11-29T00:00:00.000Z", category = "nankai-commentary", keyword = "null")
+        )!!
+        check("advisory commentary keyword null", commentary.quakeAdvisory!!.keyword == null)
+        eq("advisory commentary title", "🌏 南海トラフ地震関連解説情報", DisplayText.title(commentary))
+        check("advisory missing title invalid", A2sParse.eventFromJsonString(
+            quakeAdvisoryJson("2026-11-29T00:00:00.000Z").replace("南海トラフ地震臨時情報（巨大地震警戒）", "")
+        ) == null)
+        check("advisory never notifies", NotifyPlanner.plan(adv, false, true, 0L, 10, 2) == null)
+
+        // 🌦️ 気象情報
+        val wi = A2sParse.eventFromJsonString(weatherInfoJson("2026-11-29T00:00:00.000Z"))!!
+        eq("weather-info kind", "weather-info", wi.kind)
+        eq("weather-info category", "大雨", wi.weatherInfo!!.category)
+        eq("weather-info areas", listOf("茨城県"), wi.weatherInfo!!.areas)
+        eq("weather-info title display", "🌦️ 大雨に関する茨城県気象情報", DisplayText.title(wi))
+        val wiBody = DisplayText.body(wi)
+        check("weather-info body has headline", wiBody.contains("大雨に関する見出し"))
+        check("weather-info body has areas", wiBody.contains("対象地域: 茨城県"))
+        check("weather-info body has text", wiBody.contains("気象情報の本文"))
+        check("weather-info missing office invalid", A2sParse.eventFromJsonString(
+            weatherInfoJson("2026-11-29T00:00:00.000Z").replace("水戸地方気象台", "")
+        ) == null)
+        check("weather-info never notifies", NotifyPlanner.plan(wi, false, true, 0L, 10, 2) == null)
+
+        // 🔌 停電情報
+        eq("outage status ongoing", "停電中", powerOutageStatusLabel("ongoing"))
+        eq("outage status recovered", "復旧", powerOutageStatusLabel("recovered"))
+        eq("outage transition occurred", "新規発生", powerOutageTransitionLabel("occurred"))
+        eq("outage transition grew", "増加", powerOutageTransitionLabel("grew"))
+        eq("outage transition shrank", "減少（一部復旧）", powerOutageTransitionLabel("shrank"))
+        eq("outage transition recovered", "全復旧", powerOutageTransitionLabel("recovered"))
+        eq("outage transition null", "", powerOutageTransitionLabel(null))
+        val out = A2sParse.eventFromJsonString(powerOutageJson("2026-11-29T00:00:00.000Z"))!!
+        eq("outage kind", "power-outage", out.kind)
+        eq("outage utility", "東京電力パワーグリッド", out.powerOutage!!.utilityName)
+        eq("outage municipalities", 2, out.powerOutage!!.municipalities.size)
+        eq("outage district", "地区1", out.powerOutage!!.municipalities[0].districts[0].name)
+        eq("outage total", 200, out.powerOutage!!.totalHouseholds)
+        eq("outage title display", "🔌 停電情報 千葉県 約200軒", DisplayText.title(out))
+        val outBody = DisplayText.body(out)
+        check("outage body has utility", outBody.contains("事業者: 東京電力パワーグリッド"))
+        check("outage body has status+transition", outBody.contains("状態: 停電中（新規発生）"))
+        check("outage body has municipality", outBody.contains("市1 約100軒"))
+        check("outage body has district", outBody.contains("地区1 約40軒"))
+        eq("outage attribution names utility", "出典: 東京電力パワーグリッド｜A.A.S 編集電文",
+            DisplayText.attributionLine(out))
+        check("outage missing pref invalid", A2sParse.eventFromJsonString(
+            powerOutageJson("2026-11-29T00:00:00.000Z").replace("千葉県", "")
+        ) == null)
+        // 📋 市区町村は 10 件で打ち切り、残りは「ほかN市区町村」
+        val manyOut = A2sParse.eventFromJsonString(
+            powerOutageJson("2026-11-29T00:00:00.000Z", municipalityCount = 12)
+        )!!
+        check("outage body municipality cap note", DisplayText.body(manyOut).contains("ほか2市区町村"))
+        // 🔄 復旧は除去ではなく更新として保持され「復旧」表示になる
+        val recovered = A2sParse.eventFromJsonString(
+            powerOutageJson("2026-11-29T01:00:00.000Z", status = "recovered", transition = "\"recovered\"")
+        )!!
+        eq("outage recovered title", "🔌 停電情報 復旧 千葉県", DisplayText.title(recovered))
+        val outStore = EventStore()
+        eq("outage ingest new", EventStore.IngestResult.NEW, outStore.ingest(out))
+        eq("outage recovered is update", EventStore.IngestResult.UPDATED, outStore.ingest(recovered))
+        eq("outage recovered kept", 1, outStore.byKind("power-outage").size)
+        check("outage never notifies", NotifyPlanner.plan(out, false, true, 0L, 10, 2) == null)
+        check("outage recovered never notifies", NotifyPlanner.plan(recovered, false, true, 0L, 10, 2) == null)
+    }
+
     // 🏠 避難情報 (段階 4): 変換・表示・ライフサイクル
     // ----------------------------------------
     run {
@@ -518,11 +733,14 @@ fun main() {
     }
 
     // ----------------------------------------
-    // 🚫 全 15 種別の無言破棄がないこと (parse → 表示を通す)
+    // 🚫 全 18 種別の無言破棄がないこと (parse → 表示を通す)
     // ----------------------------------------
     run {
-        eq("15 kinds registered", 15, A2S_KINDS.size)
+        eq("18 kinds registered", 18, A2S_KINDS.size)
         check("evacuation registered", "evacuation" in A2S_KINDS)
+        check("quake-advisory registered", "quake-advisory" in A2S_KINDS)
+        check("weather-info registered", "weather-info" in A2S_KINDS)
+        check("power-outage registered", "power-outage" in A2S_KINDS)
         val upd = "2026-11-26T03:00:10.000Z"
         val samples = linkedMapOf(
             "quake" to quakeJson(upd),
@@ -539,7 +757,10 @@ fun main() {
             "typhoon" to """{"kind":"typhoon","key":"typhoon:15","updatedAt":"$upd","receivedAt":"$upd",
                 "number":"15","name":"台風第15号","englishName":"TYPHOON",
                 "lines":["台風第15号が発生しました"],"fields":{},"time":"2026/11/26 12:00:00"}""",
-            "evacuation" to evacuationJson(upd)
+            "evacuation" to evacuationJson(upd),
+            "quake-advisory" to quakeAdvisoryJson(upd),
+            "weather-info" to weatherInfoJson(upd),
+            "power-outage" to powerOutageJson(upd)
         )
         // 共通ペイロード 9 種別は title / lines の最小形で通す
         for (kind in listOf(
@@ -549,7 +770,7 @@ fun main() {
             samples[kind] = """{"kind":"$kind","key":"${kind}:1","updatedAt":"$upd","receivedAt":"$upd",
                 "title":"テスト情報","lines":["テスト行"],"time":"2026/11/26 12:00:00","released":false}"""
         }
-        eq("15 samples prepared", 15, samples.size)
+        eq("18 samples prepared", 18, samples.size)
         val store = EventStore()
         for ((kind, json) in samples) {
             val parsed = A2sParse.eventFromJsonString(json)
@@ -561,7 +782,7 @@ fun main() {
             check("no silent discard: $kind title", DisplayText.title(parsed).isNotEmpty())
             check("no silent discard: $kind body", DisplayText.body(parsed).isNotEmpty())
         }
-        eq("all 15 kinds stored", 15, store.snapshot().size)
+        eq("all 18 kinds stored", 18, store.snapshot().size)
     }
 
     // ----------------------------------------

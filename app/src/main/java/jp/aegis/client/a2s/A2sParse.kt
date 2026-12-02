@@ -119,6 +119,9 @@ object A2sParse {
             "warning" -> A2sEvent(kind, key, updatedAt, receivedAt, warning = parseWarning(item))
             "typhoon" -> A2sEvent(kind, key, updatedAt, receivedAt, typhoon = parseTyphoon(item))
             "evacuation" -> A2sEvent(kind, key, updatedAt, receivedAt, evacuation = parseEvacuation(item))
+            "quake-advisory" -> A2sEvent(kind, key, updatedAt, receivedAt, quakeAdvisory = parseQuakeAdvisory(item))
+            "weather-info" -> A2sEvent(kind, key, updatedAt, receivedAt, weatherInfo = parseWeatherInfo(item))
+            "power-outage" -> A2sEvent(kind, key, updatedAt, receivedAt, powerOutage = parsePowerOutage(item))
             in A2S_KINDS -> A2sEvent(kind, key, updatedAt, receivedAt, generic = parseGeneric(item))
             else -> return null
         }
@@ -152,6 +155,18 @@ object A2sParse {
             "evacuation" -> {
                 val e = ev.evacuation ?: return false
                 e.prefName.isNotEmpty() && e.cityName.isNotEmpty()
+            }
+            "quake-advisory" -> {
+                val a = ev.quakeAdvisory ?: return false
+                a.title.isNotEmpty() && a.office.isNotEmpty()
+            }
+            "weather-info" -> {
+                val w = ev.weatherInfo ?: return false
+                w.title.isNotEmpty() && w.office.isNotEmpty()
+            }
+            "power-outage" -> {
+                val o = ev.powerOutage ?: return false
+                o.prefName.isNotEmpty() && o.utilityName.isNotEmpty()
             }
             in A2S_KINDS -> ev.generic != null
             else -> false
@@ -196,7 +211,29 @@ object A2sParse {
             points = points,
             prefScales = prefScales,
             originTime = MiniJson.str(item, "originTime"),
-            tsunamiText = MiniJson.strOrNull(item, "tsunamiText") ?: ""
+            tsunamiText = MiniJson.strOrNull(item, "tsunamiText") ?: "",
+            lg = parseQuakeLg(item)
+        )
+    }
+
+    // 📳 長周期地震動の観測情報の切り出し (欠落・null は null = 未知)
+    private fun parseQuakeLg(item: Map<String, Any?>): QuakeLgInfo? {
+        val lg = MiniJson.obj(item["lg"]) ?: return null
+        val areas = ArrayList<QuakeLgArea>()
+        for (a in MiniJson.arr(lg["areas"]).orEmpty()) {
+            val m = MiniJson.obj(a) ?: continue
+            areas.add(QuakeLgArea(MiniJson.str(m, "pref"), MiniJson.str(m, "name"), MiniJson.int(m, "maxLgInt", 0)))
+        }
+        val stations = ArrayList<QuakeLgStation>()
+        for (st in MiniJson.arr(lg["stations"]).orEmpty()) {
+            val m = MiniJson.obj(st) ?: continue
+            stations.add(QuakeLgStation(MiniJson.str(m, "name"), MiniJson.int(m, "lgInt", 0)))
+        }
+        return QuakeLgInfo(
+            maxLgInt = MiniJson.int(lg, "maxLgInt", 0),
+            category = MiniJson.intOrNull(lg, "category"),
+            areas = areas,
+            stations = stations
         )
     }
 
@@ -208,7 +245,8 @@ object A2sParse {
             areaScales.add(
                 EewAreaScale(
                     MiniJson.str(m, "pref"), MiniJson.str(m, "name"),
-                    MiniJson.int(m, "scale", -1), MiniJson.intOrNull(m, "scaleTo")
+                    MiniJson.int(m, "scale", -1), MiniJson.intOrNull(m, "scaleTo"),
+                    MiniJson.intOrNull(m, "lgFrom"), MiniJson.intOrNull(m, "lgTo")
                 )
             )
         }
@@ -234,8 +272,17 @@ object A2sParse {
             lon = MiniJson.numOrNull(item, "lon"),
             depthKm = MiniJson.intOrNull(item, "depthKm"),
             areaScales = areaScales,
-            areaArrivals = areaArrivals
+            areaArrivals = areaArrivals,
+            lgForecast = parseLgForecast(item)
         )
+    }
+
+    // 📳 予想長周期地震動階級 (イベント最大) の切り出し。
+    // 欠落・null は null = 未知 (DMDSS 経路だけが持つ)
+    private fun parseLgForecast(item: Map<String, Any?>): LgForecast? {
+        val f = MiniJson.obj(item["lgForecast"]) ?: return null
+        val from = MiniJson.intOrNull(f, "from") ?: return null
+        return LgForecast(from = from, to = MiniJson.intOrNull(f, "to"))
     }
 
     // 🌊 津波ペイロードの切り出し
@@ -254,11 +301,25 @@ object A2sParse {
                 )
             )
         }
+        val observations = ArrayList<TsunamiObservation>()
+        for (o in MiniJson.arr(item["observations"]).orEmpty()) {
+            val m = MiniJson.obj(o) ?: continue
+            observations.add(
+                TsunamiObservation(
+                    station = MiniJson.str(m, "station"),
+                    observedAt = MiniJson.str(m, "observedAt"),
+                    height = MiniJson.numOrNull(m, "height"),
+                    heightLabel = MiniJson.str(m, "heightLabel"),
+                    offshore = MiniJson.bool(m, "offshore")
+                )
+            )
+        }
         return TsunamiPayload(
             time = MiniJson.str(item, "time"),
             cancelled = MiniJson.bool(item, "cancelled"),
             grade = MiniJson.str(item, "grade"),
-            areas = areas
+            areas = areas,
+            observations = observations
         )
     }
 
@@ -344,6 +405,82 @@ object A2sParse {
             totalPeople = MiniJson.intOrNull(item, "totalPeople"),
             official = MiniJson.bool(item, "official"),
             sourceUrl = MiniJson.str(item, "sourceUrl")
+        )
+    }
+
+    // 🌏 地震関連の臨時・解説情報ペイロードの切り出し
+    private fun parseQuakeAdvisory(item: Map<String, Any?>): QuakeAdvisoryPayload {
+        return QuakeAdvisoryPayload(
+            category = MiniJson.str(item, "category"),
+            keyword = MiniJson.strOrNull(item, "keyword"),
+            office = MiniJson.str(item, "office"),
+            title = MiniJson.str(item, "title"),
+            headline = MiniJson.str(item, "headline"),
+            text = MiniJson.str(item, "text"),
+            reportDatetime = MiniJson.str(item, "reportDatetime"),
+            time = MiniJson.str(item, "time")
+        )
+    }
+
+    // 🌦️ 気象情報ペイロードの切り出し
+    private fun parseWeatherInfo(item: Map<String, Any?>): WeatherInfoPayload {
+        val areas = ArrayList<String>()
+        for (v in MiniJson.arr(item["areas"]).orEmpty()) {
+            val a = v as? String ?: continue
+            if (a.isNotEmpty()) areas.add(a)
+        }
+        return WeatherInfoPayload(
+            office = MiniJson.str(item, "office"),
+            title = MiniJson.str(item, "title"),
+            category = MiniJson.str(item, "category"),
+            areas = areas,
+            reportDatetime = MiniJson.str(item, "reportDatetime"),
+            time = MiniJson.str(item, "time"),
+            headline = MiniJson.str(item, "headline"),
+            text = MiniJson.str(item, "text")
+        )
+    }
+
+    // 🔌 停電情報ペイロードの切り出し
+    private fun parsePowerOutage(item: Map<String, Any?>): PowerOutagePayload {
+        val municipalities = ArrayList<PowerOutageMunicipality>()
+        for (mm in MiniJson.arr(item["municipalities"]).orEmpty()) {
+            val m = MiniJson.obj(mm) ?: continue
+            val districts = ArrayList<PowerOutageDistrict>()
+            for (dd in MiniJson.arr(m["districts"]).orEmpty()) {
+                val d = MiniJson.obj(dd) ?: continue
+                districts.add(
+                    PowerOutageDistrict(
+                        name = MiniJson.str(d, "name"),
+                        households = MiniJson.intOrNull(d, "households"),
+                        householdsLabel = MiniJson.str(d, "householdsLabel"),
+                        lessThan = MiniJson.bool(d, "lessThan")
+                    )
+                )
+            }
+            municipalities.add(
+                PowerOutageMunicipality(
+                    name = MiniJson.str(m, "name"),
+                    households = MiniJson.intOrNull(m, "households"),
+                    householdsLabel = MiniJson.str(m, "householdsLabel"),
+                    lessThan = MiniJson.bool(m, "lessThan"),
+                    districts = districts
+                )
+            )
+        }
+        return PowerOutagePayload(
+            utilityId = MiniJson.str(item, "utilityId"),
+            utilityName = MiniJson.str(item, "utilityName"),
+            prefCode = MiniJson.str(item, "prefCode"),
+            prefName = MiniJson.str(item, "prefName"),
+            status = MiniJson.str(item, "status"),
+            municipalities = municipalities,
+            totalHouseholds = MiniJson.intOrNull(item, "totalHouseholds"),
+            totalHouseholdsLabel = MiniJson.str(item, "totalHouseholdsLabel"),
+            reportedAt = MiniJson.strOrNull(item, "reportedAt"),
+            time = MiniJson.str(item, "time"),
+            sourceUrl = MiniJson.str(item, "sourceUrl"),
+            transition = MiniJson.strOrNull(item, "transition")
         )
     }
 
