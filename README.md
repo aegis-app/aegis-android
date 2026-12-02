@@ -5,7 +5,7 @@ Written in Kotlin with **zero external dependencies**: data access uses only
 `HttpURLConnection` plus an in-repo JSON parser, and the UI is built with the
 platform View toolkit. Disaster information (earthquakes, EEW, tsunami,
 weather warnings, typhoons, and the other event kinds) comes exclusively
-from the **A.A.S (Aegis Alert System)** hub; weather forecasts are fetched
+from the **A.A.S (Aegis Alert Service)** hub; weather forecasts are fetched
 directly from JMA and Open-Meteo, as before.
 
 | Item | Detail |
@@ -85,7 +85,7 @@ kept for convenience.
 ## 🧪 Tests
 
 ```bash
-./tests/run-tests.sh   # JVM unit tests for the pure data layer (87 tests)
+./tests/run-tests.sh   # JVM unit tests for the pure data layer (561 tests)
 ```
 
 CI runs the same unit tests only — deliberately lightweight.

@@ -90,7 +90,7 @@ object Diagnose {
             tasks.add(probe(t.name) { fetch(t.url) })
         }
         if (A2sParse.isEnabled(a2sUrl, a2sToken)) {
-            tasks.add(probe("A.A.S (Aegis Alert System)") { fetchA2s(a2sUrl, a2sToken) })
+            tasks.add(probe("A.A.S (Aegis Alert Service)") { fetchA2s(a2sUrl, a2sToken) })
         }
         if (serverMode) {
             val serverTarget = targets(firstPlace, true, serverUrl).last()

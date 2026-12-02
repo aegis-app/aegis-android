@@ -4,7 +4,7 @@
 Kotlin で実装し、**外部ライブラリはゼロ**: データ取得は `HttpURLConnection` と
 自前の JSON パーサのみ、UI はプラットフォームの View で組み立てます。
 地震・EEW・津波・気象警報・台風などの防災情報は中継ハブ **A.A.S
-（Aegis Alert System）** からのみ受け取り、天気予報は従来どおり気象庁と
+（Aegis Alert Service）** からのみ受け取り、天気予報は従来どおり気象庁と
 Open-Meteo から直接取得します。
 
 | 項目 | 内容 |
@@ -79,7 +79,7 @@ RELEASE_KEY_ALIAS=... \
 ## 🧪 テスト
 
 ```bash
-./tests/run-tests.sh   # 純粋なデータ層の JVM 単体テスト (87件)
+./tests/run-tests.sh   # 純粋なデータ層の JVM 単体テスト (561件)
 ```
 
 ## 📋 旧実装との差異
