@@ -122,6 +122,7 @@ object A2sParse {
             "quake-advisory" -> A2sEvent(kind, key, updatedAt, receivedAt, quakeAdvisory = parseQuakeAdvisory(item))
             "weather-info" -> A2sEvent(kind, key, updatedAt, receivedAt, weatherInfo = parseWeatherInfo(item))
             "power-outage" -> A2sEvent(kind, key, updatedAt, receivedAt, powerOutage = parsePowerOutage(item))
+            "telecom-outage" -> A2sEvent(kind, key, updatedAt, receivedAt, telecomOutage = parseTelecomOutage(item))
             in A2S_KINDS -> A2sEvent(kind, key, updatedAt, receivedAt, generic = parseGeneric(item))
             else -> return null
         }
@@ -167,6 +168,10 @@ object A2sParse {
             "power-outage" -> {
                 val o = ev.powerOutage ?: return false
                 o.prefName.isNotEmpty() && o.utilityName.isNotEmpty()
+            }
+            "telecom-outage" -> {
+                val t = ev.telecomOutage ?: return false
+                t.carrier.isNotEmpty() && t.carrierName.isNotEmpty()
             }
             in A2S_KINDS -> ev.generic != null
             else -> false
@@ -481,6 +486,35 @@ object A2sParse {
             time = MiniJson.str(item, "time"),
             sourceUrl = MiniJson.str(item, "sourceUrl"),
             transition = MiniJson.strOrNull(item, "transition")
+        )
+    }
+
+    // 📶 通信障害ペイロードの切り出し。startedAt / endedAt / reportedAt は
+    // 出典に無い場合 null で届くため、欠落と null をどちらも null に倒す
+    // (未知を空文字の時刻として出さない)。エリアの status は docomo
+    // 以外では欠落するため null のまま保持する
+    private fun parseTelecomOutage(item: Map<String, Any?>): TelecomOutagePayload {
+        val areas = ArrayList<TelecomOutageArea>()
+        for (aa in MiniJson.arr(item["areas"]).orEmpty()) {
+            val a = MiniJson.obj(aa) ?: continue
+            areas.add(
+                TelecomOutageArea(
+                    name = MiniJson.str(a, "name"),
+                    status = MiniJson.strOrNull(a, "status")
+                )
+            )
+        }
+        return TelecomOutagePayload(
+            carrier = MiniJson.str(item, "carrier"),
+            carrierName = MiniJson.str(item, "carrierName"),
+            status = MiniJson.str(item, "status"),
+            areas = areas,
+            startedAt = MiniJson.strOrNull(item, "startedAt"),
+            endedAt = MiniJson.strOrNull(item, "endedAt"),
+            detail = MiniJson.str(item, "detail"),
+            reportedAt = MiniJson.strOrNull(item, "reportedAt"),
+            time = MiniJson.str(item, "time"),
+            sourceUrl = MiniJson.str(item, "sourceUrl")
         )
     }
 

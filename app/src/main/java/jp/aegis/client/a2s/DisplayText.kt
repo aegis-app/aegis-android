@@ -23,6 +23,7 @@ object DisplayText {
         "quake-advisory" -> quakeAdvisoryTitle(ev.quakeAdvisory)
         "weather-info" -> weatherInfoTitle(ev.weatherInfo)
         "power-outage" -> powerOutageTitle(ev.powerOutage)
+        "telecom-outage" -> telecomOutageTitle(ev.telecomOutage)
         else -> {
             val g = ev.generic
             val t = if (g != null && g.title.isNotEmpty()) g.title else kindLabel(ev.kind)
@@ -42,6 +43,7 @@ object DisplayText {
             "quake-advisory" -> quakeAdvisoryBody(ev.quakeAdvisory)
             "weather-info" -> weatherInfoBody(ev.weatherInfo)
             "power-outage" -> powerOutageBody(ev.powerOutage)
+            "telecom-outage" -> telecomOutageBody(ev.telecomOutage)
             else -> genericBody(ev.generic)
         }
         val attr = attributionLine(ev)
@@ -79,6 +81,7 @@ object DisplayText {
         "tsunami" -> "出典: 気象庁・P2P地震情報（津波情報）｜A.A.S 編集電文"
         "evacuation" -> "出典: 都道府県防災ポータル｜A.A.S 編集電文"
         "power-outage" -> "出典: " + (ev.powerOutage?.utilityName?.ifEmpty { "電力会社" } ?: "電力会社") + "｜A.A.S 編集電文"
+        "telecom-outage" -> "出典: " + (ev.telecomOutage?.carrierName?.ifEmpty { "通信事業者" } ?: "通信事業者") + "｜A.A.S 編集電文"
         "river", "dam" -> "出典: 国土交通省 川の防災情報｜A.A.S 編集電文"
         "heat" -> "出典: 環境省熱中症予防情報サイトからの提供情報を利用｜A.A.S 編集電文"
         else -> "出典: 気象庁｜A.A.S 編集電文"
@@ -326,9 +329,10 @@ object DisplayText {
     }
 
     // ----------------------------------------
-    // 🌏 地震関連情報 / 🌦️ 気象情報 / 🔌 停電情報
+    // 🌏 地震関連情報 / 🌦️ 気象情報 / 🔌 停電情報 / 📶 通信障害
     // ----------------------------------------
-    // 📝 いずれも発表のみの種別なので時刻は「発表」で出す
+    // 📝 地震関連情報・気象情報は発表のみの種別なので時刻は「発表」で
+    // 出す。停電情報・通信障害は巡回由来のため出典側の時刻ラベルを使う
 
     fun quakeAdvisoryTitle(a: QuakeAdvisoryPayload?): String {
         if (a == null) return "🌏 地震関連情報"
@@ -404,6 +408,48 @@ object DisplayText {
         val at = o.reportedAt ?: o.time
         if (at.isNotEmpty()) sb.append("時点: ").append(at).append('\n')
         if (o.sourceUrl.isNotEmpty()) sb.append("出典ページ: ").append(o.sourceUrl)
+        return sb.toString().trim()
+    }
+
+    fun telecomOutageTitle(t: TelecomOutagePayload?): String {
+        if (t == null) return "📶 通信障害"
+        return if (t.status == "recovered") {
+            "📶 通信障害 復旧 " + t.carrierName
+        } else {
+            "📶 通信障害 " + t.carrierName + " " + telecomOutageStatusLabel(t.status)
+        }
+    }
+
+    // 📝 欠落・null の項目は行自体を出さない (カバレッジ拡張と同じ作法)。
+    // エリアの状態は docomo の県単位の状態がある行だけに付け、それ以外の
+    // 事業者の行には状態を付けない (出典に無い状態を作らない)
+    fun telecomOutageBody(t: TelecomOutagePayload?): String {
+        if (t == null) return ""
+        val sb = StringBuilder()
+        sb.append("事業者: ").append(t.carrierName).append('\n')
+        sb.append("状態: ").append(telecomOutageStatusLabel(t.status)).append('\n')
+        if (t.areas.isNotEmpty()) {
+            val shown = t.areas.take(TELECOM_OUTAGE_AREA_LIMIT)
+            sb.append("影響エリア（").append(t.areas.size).append("件）:\n")
+            for (a in shown) {
+                sb.append(a.name)
+                if (a.status != null) sb.append("（").append(telecomOutageStatusLabel(a.status)).append("）")
+                sb.append('\n')
+            }
+            val rest = t.areas.size - shown.size
+            if (rest > 0) sb.append("ほか").append(rest).append("エリア\n")
+        }
+        if (t.detail.isNotEmpty()) sb.append("概要: ").append(t.detail).append('\n')
+        if (t.startedAt != null) sb.append("発生: ").append(t.startedAt).append('\n')
+        if (t.endedAt != null) sb.append("復旧: ").append(t.endedAt).append('\n')
+        if (t.reportedAt != null) {
+            sb.append("掲載: ").append(t.reportedAt).append('\n')
+        } else if (t.startedAt == null && t.endedAt == null && t.time.isNotEmpty()) {
+            // 📝 代表時刻だけが残る場合は「時点」として出す (発生・掲載と
+            // 二重に数えない)
+            sb.append("時点: ").append(t.time).append('\n')
+        }
+        if (t.sourceUrl.isNotEmpty()) sb.append("出典ページ: ").append(t.sourceUrl)
         return sb.toString().trim()
     }
 

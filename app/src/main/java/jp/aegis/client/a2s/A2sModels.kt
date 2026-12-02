@@ -8,9 +8,10 @@ package jp.aegis.client.a2s
 // 数値の欠落は null で表す (深さ不明 = null、0 = ごく浅い、のように区別する)
 // 📝 旧実装が詳細に扱った 5 種別 (quake / eew / tsunami / warning / typhoon) と
 // 避難情報 (evacuation、段階 4 で追加)、カバレッジ拡張で追加した 3 種別
-// (quake-advisory / weather-info / power-outage) は専用ペイロードを持ち、
+// (quake-advisory / weather-info / power-outage) と通信障害
+// (telecom-outage) は専用ペイロードを持ち、
 // 残りの 9 種別は表示行 (lines) を中心とした共通ペイロードで受ける
-// (A.A.S は全 18 種別を同じ封筒で配信するため)
+// (A.A.S は全 19 種別を同じ封筒で配信するため)
 
 // 📦 イベント共通封筒
 data class A2sEvent(
@@ -27,6 +28,7 @@ data class A2sEvent(
     val quakeAdvisory: QuakeAdvisoryPayload? = null,
     val weatherInfo: WeatherInfoPayload? = null,
     val powerOutage: PowerOutagePayload? = null,
+    val telecomOutage: TelecomOutagePayload? = null,
     val generic: GenericPayload? = null,
     val source: String = "",          // 主たる取り込み経路 ID (表示の出典帰属に使う)
     val sources: List<String> = emptyList() // 寄与した全経路 ID (出典帰属に使う)
@@ -267,6 +269,31 @@ data class PowerOutageDistrict(
     val lessThan: Boolean
 )
 
+// 📶 通信障害ペイロード (事業者単位で 1 件)。電文ストリームではなく
+// 通信事業者の公開ページの巡回由来で、状態は事業者をスコープとする
+// アクティブセットの意味論 (停電情報と同じ)。recovered はハブが
+// 配信専用に生成する (同じ key で届く更新として保持し「復旧」表示にする)
+data class TelecomOutagePayload(
+    val carrier: String,       // 事業者 ID ("docomo" | "rakuten" | "softbank"。表示には使わない)
+    val carrierName: String,   // 事業者名 (表示用)
+    val status: String,        // "degraded" (利用しづらい) | "down" (利用不可) | "recovered" (復旧)
+    val areas: List<TelecomOutageArea>,
+    val startedAt: String?,    // 障害の発生時刻 (ISO 8601。出典に無い場合は null)
+    val endedAt: String?,      // 復旧時刻 (ISO 8601。復旧イベントでのみ。出典に無い場合は null)
+    val detail: String,        // 概要 (対象サービス・原因などの短い抜粋。無ければ "")
+    val reportedAt: String?,   // 出典の掲載・更新日 (ISO 8601。出典に無い場合は null)
+    val time: String,          // 代表時刻 (= startedAt。無い場合は reportedAt、それも無ければ "")
+    val sourceUrl: String      // 出典ページの URL
+)
+
+// 📍 通信障害の影響エリア 1 件。docomo は都道府県単位で状態が分かる
+// ため行ごとに状態を持つ。それ以外の事業者は出典に行ごとの状態が
+// 無いため status は null (表示では状態を付けない)
+data class TelecomOutageArea(
+    val name: String,          // エリア表記 (docomo は都道府県名、それ以外は詳細ページの行)
+    val status: String?        // 県単位の状態 ("degraded" | "down"。docomo のみ、それ以外は null)
+)
+
 // 📄 詳細ペイロードを持たない種別 (flood / sediment / tornado / record-rain /
 // linear-rain / volcano / river / dam / heat) の共通ペイロード
 data class GenericPayload(
@@ -314,6 +341,7 @@ fun kindLabel(kind: String): String = when (kind) {
     "quake-advisory" -> "地震関連情報"
     "weather-info" -> "気象情報"
     "power-outage" -> "停電情報"
+    "telecom-outage" -> "通信障害"
     else -> kind
 }
 
@@ -451,9 +479,22 @@ fun powerOutageTransitionLabel(transition: String?): String = when (transition) 
 // 残りは表示側で「ほかN市区町村」とする
 const val POWER_OUTAGE_MUNICIPALITY_LIMIT = 10
 
-// 📝 A.A.S が配信する全 18 種別
+// 📶 通信障害の状態ラベル。エリア行ごとの状態 (degraded / down) も
+// 同じ表を通す。表に無い値は生文字列を出さず中立な「通信障害」へ倒す
+fun telecomOutageStatusLabel(status: String): String = when (status) {
+    "degraded" -> "利用しづらい"
+    "down" -> "利用不可"
+    "recovered" -> "復旧"
+    else -> "通信障害"
+}
+
+// 📋 通信障害の影響エリアの表示行の上限 (停電市区町村と同じ作法)。
+// 残りは表示側で「ほかNエリア」とする
+const val TELECOM_OUTAGE_AREA_LIMIT = 10
+
+// 📝 A.A.S が配信する全 19 種別
 val A2S_KINDS: List<String> = listOf(
     "quake", "eew", "tsunami", "warning", "typhoon", "flood", "sediment",
     "tornado", "record-rain", "linear-rain", "volcano", "river", "dam", "heat",
-    "evacuation", "quake-advisory", "weather-info", "power-outage"
+    "evacuation", "quake-advisory", "weather-info", "power-outage", "telecom-outage"
 )

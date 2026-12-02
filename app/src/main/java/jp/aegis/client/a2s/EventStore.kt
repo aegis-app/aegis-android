@@ -13,6 +13,8 @@ package jp.aegis.client.a2s
 // 📝 避難情報の解除は形が違う: ハブが同じ key で updatedAt を進めた
 // status: "lifted" のイベントを配信専用に生成するため、除去ではなく
 // 通常の更新として取り込み、保持したまま「解除」として表示する
+// 📝 停電情報の全復旧・通信障害の復旧 (status: "recovered") も同じ形で、
+// 除去ではなく通常の更新として保持し「復旧」として表示する
 class EventStore(private val maxItems: Int = 200) {
 
     // 📦 保持中のイベント (取り込み順ではなく updatedAt の新しい順に並べる)
