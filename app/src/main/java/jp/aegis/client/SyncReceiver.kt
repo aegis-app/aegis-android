@@ -3,6 +3,7 @@ package jp.aegis.client
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import jp.aegis.client.log.AppLog
 
 // ========================================
 // ⏰ SyncReceiver (定期同期・朝夕ブリーフィングのアラーム受け口)
@@ -30,7 +31,8 @@ class SyncReceiver : BroadcastReceiver() {
                     try {
                         Sync.runBriefing(appCtx, morning)
                     } catch (e: Exception) {
-                        // 📝 失敗しても次回予約は済んでいる
+                        // 📝 失敗しても次回予約は済んでいる (ログだけ残す)
+                        AppLog.error("sync", "ブリーフィングが失敗した", e)
                     } finally {
                         pending.finish()
                     }
@@ -43,7 +45,8 @@ class SyncReceiver : BroadcastReceiver() {
                     try {
                         Sync.runSync(appCtx)
                     } catch (e: Exception) {
-                        // 📝 同期の失敗で予約チェーンを切らさない
+                        // 📝 同期の失敗で予約チェーンを切らさない (ログだけ残す)
+                        AppLog.error("sync", "定期同期が失敗した", e)
                     } finally {
                         Sync.scheduleNext(appCtx)
                         pending.finish()

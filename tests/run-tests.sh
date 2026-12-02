@@ -46,5 +46,6 @@ trap 'rm -rf "$OUT"' EXIT
   app/src/main/java/jp/aegis/client/radar/Radar.kt \
   app/src/main/java/jp/aegis/client/server/ServerMode.kt \
   app/src/main/java/jp/aegis/client/weather/WeatherParse.kt \
+  app/src/main/java/jp/aegis/client/log/LogFormat.kt \
   tests/TestMain.kt
 "$JAVA" -cp "$OUT:$STDLIB" jp.aegis.client.TestMainKt
