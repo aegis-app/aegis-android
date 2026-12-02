@@ -44,7 +44,7 @@ object RadarComposer {
         try {
             conn.connectTimeout = 10000
             conn.readTimeout = 15000
-            conn.setRequestProperty("User-Agent", "AEGIS-Android/1.8")
+            conn.setRequestProperty("User-Agent", "AEGIS-Android/1.0.0")
             if (conn.responseCode != 200) throw IllegalStateException("HTTP " + conn.responseCode)
             var ins = conn.inputStream
             if ("gzip".equals(conn.contentEncoding, ignoreCase = true)) ins = GZIPInputStream(ins)

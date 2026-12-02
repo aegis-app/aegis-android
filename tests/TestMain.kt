@@ -1298,7 +1298,7 @@ fun main() {
             fetch = { "{}" }, fetchA2s = { _, _ -> }
         )
         eq("diagnose with a2s count", 6, a2sLines.size)
-        check("diagnose a2s line", a2sLines[5].startsWith("○ A.A.S (Aegis Alert System)"))
+        check("diagnose a2s line", a2sLines[5].startsWith("○ A.A.S (Aegis Alert Service)"))
         // 1 ソースだけ失敗させると、その行だけ × になる
         val failLines = Diagnose.diagnose(
             place, true, "http://h:8765", "", "",

@@ -561,7 +561,7 @@ class MainActivity : Activity() {
     // ----------------------------------------
 
     private fun renderSettings() {
-        content.addView(text("📡 A.A.S (Aegis Alert System)", 18f, true))
+        content.addView(text("📡 A.A.S (Aegis Alert Service)", 18f, true))
         content.addView(text("地震・津波・EEW・警報・台風の唯一の情報源です。URL とトークンの両方を保存したときだけ有効になります。", 13f))
         val urlInput = EditText(this)
         urlInput.hint = "A.A.S の URL (例: https://example.ts.net)"
