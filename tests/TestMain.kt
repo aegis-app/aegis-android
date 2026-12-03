@@ -686,7 +686,7 @@ fun main() {
         eq("telecom status down", "利用不可", telecomOutageStatusLabel("down"))
         eq("telecom status recovered", "復旧", telecomOutageStatusLabel("recovered"))
         eq("telecom status unknown", "通信障害", telecomOutageStatusLabel("something-new"))
-        eq("telecom kind label", "通信障害", kindLabel("telecom-outage"))
+        eq("telecom kind label", "通信障害情報", kindLabel("telecom-outage"))
         val tel = A2sParse.eventFromJsonString(telecomOutageJson("2026-11-29T00:00:00.000Z"))!!
         eq("telecom kind", "telecom-outage", tel.kind)
         eq("telecom carrier", "docomo", tel.telecomOutage!!.carrier)
