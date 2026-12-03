@@ -332,7 +332,7 @@ fun kindLabel(kind: String): String = when (kind) {
     "sediment" -> "土砂災害"
     "tornado" -> "竜巻注意情報"
     "record-rain" -> "記録的短時間大雨"
-    "linear-rain" -> "顕著な大雨"
+    "linear-rain" -> "顕著な大雨に関する情報"
     "volcano" -> "噴火"
     "river" -> "河川"
     "dam" -> "ダム放流"
@@ -341,7 +341,7 @@ fun kindLabel(kind: String): String = when (kind) {
     "quake-advisory" -> "地震関連情報"
     "weather-info" -> "気象情報"
     "power-outage" -> "停電情報"
-    "telecom-outage" -> "通信障害"
+    "telecom-outage" -> "通信障害情報"
     else -> kind
 }
 
