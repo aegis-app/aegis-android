@@ -9,9 +9,9 @@ package jp.aegis.client.a2s
 // 📝 旧実装が詳細に扱った 5 種別 (quake / eew / tsunami / warning / typhoon) と
 // 避難情報 (evacuation、段階 4 で追加)、カバレッジ拡張で追加した 3 種別
 // (quake-advisory / weather-info / power-outage) と通信障害
-// (telecom-outage) は専用ペイロードを持ち、
+// (telecom-outage) と道路規制情報 (road-closure) は専用ペイロードを持ち、
 // 残りの 9 種別は表示行 (lines) を中心とした共通ペイロードで受ける
-// (A.A.S は全 19 種別を同じ封筒で配信するため)
+// (A.A.S は全 20 種別を同じ封筒で配信するため)
 
 // 📦 イベント共通封筒
 data class A2sEvent(
@@ -29,6 +29,7 @@ data class A2sEvent(
     val weatherInfo: WeatherInfoPayload? = null,
     val powerOutage: PowerOutagePayload? = null,
     val telecomOutage: TelecomOutagePayload? = null,
+    val roadClosure: RoadClosurePayload? = null,
     val generic: GenericPayload? = null,
     val source: String = "",          // 主たる取り込み経路 ID (表示の出典帰属に使う)
     val sources: List<String> = emptyList() // 寄与した全経路 ID (出典帰属に使う)
@@ -294,6 +295,34 @@ data class TelecomOutageArea(
     val status: String?        // 県単位の状態 ("degraded" | "down"。docomo のみ、それ以外は null)
 )
 
+// 🛣️ 道路規制情報ペイロード (国土交通省「道路情報提供システム」の
+// 地域別一覧と NEXCO東日本の発表 RSS をハブが単一経路 mlit-road で
+// 取り込んだもの)。スナップショット型: ハブは現在有効な通行止めの
+// 全リストを保持し、消えた通行止めは status: "lifted" のイベントを
+// 1 回だけ配信する。出典に無い項目は null (未知を空文字にしない)
+data class RoadClosurePayload(
+    val provider: String,      // 提供元 ("mlit" | "nexco-east-rss")
+    val administrator: String, // 管理者表記 (国土交通省 / 都道府県名 / NEXCO東日本 等)
+    val roadName: String,      // 路線名 (例: 国道4号 / 道央自動車道)
+    val routeCode: String?,    // 路線番号 (E5 等。RSS 由来のみ、それ以外は null)
+    val direction: String?,    // 方向 (上り / 下り / 両方向 等。MLIT 一覧由来は null)
+    val section: String,       // 区間表記 ("<開始地点>～<終了地点>"。地点型は地点のみ)
+    val category: String,      // 原因分類 (accident / debris / vehicle / emergency-work / weather-disaster / planned-work / other)
+    val causeText: String,     // 出典の原因表記そのまま
+    val status: String,        // "active" (規制中) | "lifted" (解除)
+    val startedAt: String?,    // 規制開始日時 (ISO 8601。出典が示す場合のみ)
+    val liftPlannedAt: String?, // 規制解除予定日時 (ISO 8601。未定は null)
+    val announcedAt: String?,  // 発表時刻 (RSS のみ。MLIT 由来は null)
+    val prefecture: String?,   // 都道府県名 (MLIT 由来のみ。RSS 由来は null)
+    val roadClass: String?,    // 道路種別 ("expressway" | "national" | "prefectural")
+    val winter: Boolean,       // 冬期通行規制 (冬期通行止め) かどうか
+    val lengthKm: Double?,     // 規制延長 km (MLIT 一覧由来のみ)
+    val note: String?,         // 備考 (MLIT 一覧の備考欄。空欄は null)
+    val title: String,         // 見出し (MLIT は組み立て、RSS は発表タイトル)
+    val time: String,          // 代表時刻 (= startedAt。無ければ announcedAt、それも無ければ取得時刻)
+    val sourceUrl: String      // 出典 URL (MLIT は地域別一覧ページ、RSS は発表記事)
+)
+
 // 📄 詳細ペイロードを持たない種別 (flood / sediment / tornado / record-rain /
 // linear-rain / volcano / river / dam / heat) の共通ペイロード
 data class GenericPayload(
@@ -342,6 +371,7 @@ fun kindLabel(kind: String): String = when (kind) {
     "weather-info" -> "気象情報"
     "power-outage" -> "停電情報"
     "telecom-outage" -> "通信障害情報"
+    "road-closure" -> "道路規制情報"
     else -> kind
 }
 
@@ -492,9 +522,28 @@ fun telecomOutageStatusLabel(status: String): String = when (status) {
 // 残りは表示側で「ほかNエリア」とする
 const val TELECOM_OUTAGE_AREA_LIMIT = 10
 
-// 📝 A.A.S が配信する全 19 種別
+// 🛣️ 道路規制の状態ラベル
+fun roadClosureStatusLabel(status: String): String = when (status) {
+    "lifted" -> "解除"
+    else -> "通行止め"
+}
+
+// 🛣️ 道路規制の原因分類ラベル。本文では出典の原因表記 (causeText) を
+// 主とし、これは分類の併記・原因表記が無い場合の代替に使う
+fun roadClosureCategoryLabel(category: String): String = when (category) {
+    "accident" -> "事故"
+    "debris" -> "落下物"
+    "vehicle" -> "故障車"
+    "emergency-work" -> "緊急工事"
+    "weather-disaster" -> "気象・災害"
+    "planned-work" -> "工事・作業"
+    else -> "その他"
+}
+
+// 📝 A.A.S が配信する全 20 種別
 val A2S_KINDS: List<String> = listOf(
     "quake", "eew", "tsunami", "warning", "typhoon", "flood", "sediment",
     "tornado", "record-rain", "linear-rain", "volcano", "river", "dam", "heat",
-    "evacuation", "quake-advisory", "weather-info", "power-outage", "telecom-outage"
+    "evacuation", "quake-advisory", "weather-info", "power-outage", "telecom-outage",
+    "road-closure"
 )

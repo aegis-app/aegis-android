@@ -123,6 +123,7 @@ object A2sParse {
             "weather-info" -> A2sEvent(kind, key, updatedAt, receivedAt, weatherInfo = parseWeatherInfo(item))
             "power-outage" -> A2sEvent(kind, key, updatedAt, receivedAt, powerOutage = parsePowerOutage(item))
             "telecom-outage" -> A2sEvent(kind, key, updatedAt, receivedAt, telecomOutage = parseTelecomOutage(item))
+            "road-closure" -> A2sEvent(kind, key, updatedAt, receivedAt, roadClosure = parseRoadClosure(item))
             in A2S_KINDS -> A2sEvent(kind, key, updatedAt, receivedAt, generic = parseGeneric(item))
             else -> return null
         }
@@ -172,6 +173,10 @@ object A2sParse {
             "telecom-outage" -> {
                 val t = ev.telecomOutage ?: return false
                 t.carrier.isNotEmpty() && t.carrierName.isNotEmpty()
+            }
+            "road-closure" -> {
+                val r = ev.roadClosure ?: return false
+                r.roadName.isNotEmpty() && r.section.isNotEmpty()
             }
             in A2S_KINDS -> ev.generic != null
             else -> false
@@ -513,6 +518,35 @@ object A2sParse {
             endedAt = MiniJson.strOrNull(item, "endedAt"),
             detail = MiniJson.str(item, "detail"),
             reportedAt = MiniJson.strOrNull(item, "reportedAt"),
+            time = MiniJson.str(item, "time"),
+            sourceUrl = MiniJson.str(item, "sourceUrl")
+        )
+    }
+
+    // 🛣️ 道路規制情報ペイロードの切り出し。routeCode / direction /
+    // startedAt / liftPlannedAt / announcedAt / prefecture / lengthKm /
+    // note は提供元によって出典に無いため、欠落と null をどちらも
+    // null に倒す (未知を空文字として出さない)
+    private fun parseRoadClosure(item: Map<String, Any?>): RoadClosurePayload {
+        return RoadClosurePayload(
+            provider = MiniJson.str(item, "provider"),
+            administrator = MiniJson.str(item, "administrator"),
+            roadName = MiniJson.str(item, "roadName"),
+            routeCode = MiniJson.strOrNull(item, "routeCode"),
+            direction = MiniJson.strOrNull(item, "direction"),
+            section = MiniJson.str(item, "section"),
+            category = MiniJson.str(item, "category"),
+            causeText = MiniJson.str(item, "causeText"),
+            status = MiniJson.str(item, "status"),
+            startedAt = MiniJson.strOrNull(item, "startedAt"),
+            liftPlannedAt = MiniJson.strOrNull(item, "liftPlannedAt"),
+            announcedAt = MiniJson.strOrNull(item, "announcedAt"),
+            prefecture = MiniJson.strOrNull(item, "prefecture"),
+            roadClass = MiniJson.strOrNull(item, "roadClass"),
+            winter = MiniJson.bool(item, "winter"),
+            lengthKm = MiniJson.numOrNull(item, "lengthKm"),
+            note = MiniJson.strOrNull(item, "note"),
+            title = MiniJson.str(item, "title"),
             time = MiniJson.str(item, "time"),
             sourceUrl = MiniJson.str(item, "sourceUrl")
         )
