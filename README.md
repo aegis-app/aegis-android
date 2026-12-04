@@ -49,7 +49,8 @@ from A.A.S — there is no direct P2P / Wolfx fallback.
 - **Briefing tab**: "current summary" card (active warnings per place,
   tsunami state, latest quake, typhoon), a pinned fresh-EEW card, and
   per-place weather (JMA forecast + Open-Meteo current conditions)
-- **Events tab**: all received events (19 A.A.S kinds), newest first, with
+- **Events tab**: all received events (20 A.A.S kinds; road-closure
+  display arrives in the next release), newest first, with
   detail dialogs; live-updated over SSE while visible
 - **Settings tab**: A.A.S URL/token, connection test (`GET /v1/status`),
   background sync (interval, quake scale threshold, warning mode),
@@ -85,7 +86,7 @@ kept for convenience.
 ## 🧪 Tests
 
 ```bash
-./tests/run-tests.sh   # JVM unit tests for the pure data layer (561 tests)
+./tests/run-tests.sh   # JVM unit tests for the pure data layer (614 tests)
 ```
 
 CI runs the same unit tests only — deliberately lightweight.
