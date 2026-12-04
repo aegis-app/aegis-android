@@ -21,6 +21,8 @@ import jp.aegis.client.a2s.lgForecastLabel
 import jp.aegis.client.a2s.lgIntLabel
 import jp.aegis.client.a2s.powerOutageStatusLabel
 import jp.aegis.client.a2s.powerOutageTransitionLabel
+import jp.aegis.client.a2s.roadClosureCategoryLabel
+import jp.aegis.client.a2s.roadClosureStatusLabel
 import jp.aegis.client.a2s.quakeAdvisoryCategoryLabel
 import jp.aegis.client.a2s.quakeKindLabel
 import jp.aegis.client.a2s.telecomOutageStatusLabel
@@ -183,6 +185,42 @@ private fun telecomOutageJson(
      "sourceUrl":"https://example.invalid/docomo-outage"}
 """.trimIndent()
 }
+
+// 📦 テスト用の道路規制情報イベント JSON (ハブの RoadClosureEvent の形)。
+// 既定は MLIT 一覧由来 (aegis-lib-road-closure の実フィクスチャ
+// mlit_82 の 1 件が基)。RSS 由来は provider / prefecture 等が変わる
+private fun roadClosureJson(
+    updatedAt: String,
+    status: String = "active",
+    provider: String = "mlit",
+    administrator: String = "青森県",
+    roadName: String = "県道9号 夏泊公園線",
+    routeCode: String = "null",
+    direction: String = "null",
+    section: String = "平内町深沢",
+    category: String = "planned-work",
+    causeText: String = "道路工事",
+    startedAt: String = "\"2026-09-15T08:00:00+09:00\"",
+    liftPlannedAt: String = "\"2026-12-20T17:00:00+09:00\"",
+    announcedAt: String = "null",
+    prefecture: String = "\"青森県\"",
+    lengthKm: String = "0.03",
+    note: String = "null",
+    winter: Boolean = false,
+    title: String = "県道9号 夏泊公園線 平内町深沢 通行止（道路工事）",
+    time: String = "2026-09-15T08:00:00+09:00",
+    sourceUrl: String = "https://www.road-info-prvs.mlit.go.jp/roadinfo/pc/pcTukokiseiList_82_1.html"
+): String = """
+    {"kind":"road-closure","key":"road-closure:$administrator:$roadName:$section","updatedAt":"$updatedAt",
+     "receivedAt":"2026-11-29T00:00:00.000Z","source":"mlit-road","sources":["mlit-road"],
+     "provider":"$provider","administrator":"$administrator","roadName":"$roadName",
+     "routeCode":$routeCode,"direction":$direction,"section":"$section",
+     "sectionStart":"$section","sectionEnd":"$section","category":"$category",
+     "causeText":"$causeText","status":"$status","startedAt":$startedAt,
+     "liftPlannedAt":$liftPlannedAt,"announcedAt":$announcedAt,"prefecture":$prefecture,
+     "roadClass":"prefectural","winter":$winter,"lengthKm":$lengthKm,"note":$note,
+     "title":"$title","time":"$time","sourceUrl":"$sourceUrl"}
+""".trimIndent()
 
 fun main() {
     // ----------------------------------------
@@ -749,6 +787,88 @@ fun main() {
         check("telecom recovered never notifies", NotifyPlanner.plan(telRecovered, false, true, 0L, 10, 2) == null)
     }
 
+    // ----------------------------------------
+    // 🛣️ 道路規制情報 (road-closure): 変換・表示・通知しないこと・解除の保持
+    // ----------------------------------------
+    run {
+        eq("road status active", "通行止め", roadClosureStatusLabel("active"))
+        eq("road status lifted", "解除", roadClosureStatusLabel("lifted"))
+        eq("road category accident", "事故", roadClosureCategoryLabel("accident"))
+        eq("road category planned-work", "工事・作業", roadClosureCategoryLabel("planned-work"))
+        eq("road category unknown", "その他", roadClosureCategoryLabel("something-new"))
+        eq("road kind label", "道路規制情報", kindLabel("road-closure"))
+        val rc = A2sParse.eventFromJsonString(roadClosureJson("2026-11-29T00:00:00.000Z"))!!
+        eq("road kind", "road-closure", rc.kind)
+        eq("road provider", "mlit", rc.roadClosure!!.provider)
+        eq("road administrator", "青森県", rc.roadClosure!!.administrator)
+        eq("road name", "県道9号 夏泊公園線", rc.roadClosure!!.roadName)
+        eq("road section", "平内町深沢", rc.roadClosure!!.section)
+        eq("road cause", "道路工事", rc.roadClosure!!.causeText)
+        eq("road prefecture", "青森県", rc.roadClosure!!.prefecture)
+        eq("road length", 0.03, rc.roadClosure!!.lengthKm)
+        check("road routeCode null", rc.roadClosure!!.routeCode == null)
+        check("road direction null", rc.roadClosure!!.direction == null)
+        check("road announcedAt null", rc.roadClosure!!.announcedAt == null)
+        eq("road title display", "🚧 道路規制情報 県道9号 夏泊公園線 平内町深沢", DisplayText.title(rc))
+        val rcBody = DisplayText.body(rc)
+        check("road body has road", rcBody.contains("路線: 県道9号 夏泊公園線"))
+        check("road body has section", rcBody.contains("区間: 平内町深沢"))
+        check("road body has prefecture", rcBody.contains("都道府県: 青森県"))
+        check("road body has administrator", rcBody.contains("管理者: 青森県"))
+        check("road body has cause with category", rcBody.contains("原因: 道路工事（工事・作業）"))
+        check("road body has status", rcBody.contains("状態: 通行止め"))
+        check("road body has length", rcBody.contains("延長: 0.03km"))
+        check("road body has started", rcBody.contains("開始: 2026-09-15T08:00:00+09:00"))
+        check("road body has lift planned", rcBody.contains("解除予定: 2026-12-20T17:00:00+09:00"))
+        check("road body omits announced when null", !rcBody.contains("発表:"))
+        check("road body omits winter when false", !rcBody.contains("冬期通行規制"))
+        eq("road attribution mlit", "出典: 国土交通省 道路情報提供システム｜A.A.S 編集電文",
+            DisplayText.attributionLine(rc))
+        check("road missing road name invalid", A2sParse.eventFromJsonString(
+            roadClosureJson("2026-11-29T00:00:00.000Z", roadName = "")
+        ) == null)
+        // 🛣️ RSS 由来は都道府県・開始・解除予定が無く、路線番号・方向・発表がある
+        val nexco = A2sParse.eventFromJsonString(
+            roadClosureJson(
+                "2026-12-02T08:28:44.000Z", provider = "nexco-east-rss",
+                administrator = "NEXCO東日本", roadName = "道央自動車道",
+                routeCode = "\"E5\"", direction = "\"両方向\"",
+                section = "長万部IC～豊浦IC", category = "emergency-work",
+                causeText = "緊急", startedAt = "null", liftPlannedAt = "null",
+                announcedAt = "\"2026-12-02T17:28:44+09:00\"", prefecture = "null",
+                lengthKm = "null",
+                title = "【E5】道央自動車道 長万部IC⇔豊浦IC（両方向）緊急夜間通行止めのお知らせ",
+                time = "2026-12-02T17:28:44+09:00",
+                sourceUrl = "https://example.invalid/nexco-notice"
+            )
+        )!!
+        check("road nexco prefecture null", nexco.roadClosure!!.prefecture == null)
+        eq("road nexco routeCode", "E5", nexco.roadClosure!!.routeCode)
+        val nexcoBody = DisplayText.body(nexco)
+        check("road nexco body has route and direction", nexcoBody.contains("路線: 道央自動車道（E5） 両方向"))
+        check("road nexco body omits prefecture", !nexcoBody.contains("都道府県:"))
+        check("road nexco body omits started", !nexcoBody.contains("開始:"))
+        check("road nexco body has announced", nexcoBody.contains("発表: 2026-12-02T17:28:44+09:00"))
+        eq("road attribution nexco", "出典: NEXCO東日本｜A.A.S 編集電文",
+            DisplayText.attributionLine(nexco))
+        // 🔄 解除は除去ではなく更新として保持され「解除」表示になる
+        val rcLifted = A2sParse.eventFromJsonString(
+            roadClosureJson("2026-11-29T01:00:00.000Z", status = "lifted")
+        )!!
+        eq("road lifted title", "🚧 道路規制情報 解除 県道9号 夏泊公園線 平内町深沢",
+            DisplayText.title(rcLifted))
+        check("road lifted body says lifted",
+            DisplayText.body(rcLifted).contains("この通行止めは解除されました。"))
+        val rcStore = EventStore()
+        eq("road ingest new", EventStore.IngestResult.NEW, rcStore.ingest(rc))
+        eq("road ingest duplicate", EventStore.IngestResult.DUPLICATE, rcStore.ingest(rc))
+        eq("road lifted is update", EventStore.IngestResult.UPDATED, rcStore.ingest(rcLifted))
+        eq("road lifted kept", 1, rcStore.byKind("road-closure").size)
+        eq("road stored status lifted", "lifted", rcStore.byKind("road-closure")[0].roadClosure!!.status)
+        check("road never notifies", NotifyPlanner.plan(rc, false, true, 0L, 10, 2) == null)
+        check("road lifted never notifies", NotifyPlanner.plan(rcLifted, false, true, 0L, 10, 2) == null)
+    }
+
     // 🏠 避難情報 (段階 4): 変換・表示・ライフサイクル
     // ----------------------------------------
     run {
@@ -834,15 +954,16 @@ fun main() {
     }
 
     // ----------------------------------------
-    // 🚫 全 19 種別の無言破棄がないこと (parse → 表示を通す)
+    // 🚫 全 20 種別の無言破棄がないこと (parse → 表示を通す)
     // ----------------------------------------
     run {
-        eq("19 kinds registered", 19, A2S_KINDS.size)
+        eq("20 kinds registered", 20, A2S_KINDS.size)
         check("evacuation registered", "evacuation" in A2S_KINDS)
         check("quake-advisory registered", "quake-advisory" in A2S_KINDS)
         check("weather-info registered", "weather-info" in A2S_KINDS)
         check("power-outage registered", "power-outage" in A2S_KINDS)
         check("telecom-outage registered", "telecom-outage" in A2S_KINDS)
+        check("road-closure registered", "road-closure" in A2S_KINDS)
         val upd = "2026-11-26T03:00:10.000Z"
         val samples = linkedMapOf(
             "quake" to quakeJson(upd),
@@ -863,7 +984,8 @@ fun main() {
             "quake-advisory" to quakeAdvisoryJson(upd),
             "weather-info" to weatherInfoJson(upd),
             "power-outage" to powerOutageJson(upd),
-            "telecom-outage" to telecomOutageJson(upd)
+            "telecom-outage" to telecomOutageJson(upd),
+            "road-closure" to roadClosureJson(upd)
         )
         // 共通ペイロード 9 種別は title / lines の最小形で通す
         for (kind in listOf(
@@ -873,7 +995,7 @@ fun main() {
             samples[kind] = """{"kind":"$kind","key":"${kind}:1","updatedAt":"$upd","receivedAt":"$upd",
                 "title":"テスト情報","lines":["テスト行"],"time":"2026/11/26 12:00:00","released":false}"""
         }
-        eq("19 samples prepared", 19, samples.size)
+        eq("20 samples prepared", 20, samples.size)
         val store = EventStore()
         for ((kind, json) in samples) {
             val parsed = A2sParse.eventFromJsonString(json)
@@ -885,7 +1007,7 @@ fun main() {
             check("no silent discard: $kind title", DisplayText.title(parsed).isNotEmpty())
             check("no silent discard: $kind body", DisplayText.body(parsed).isNotEmpty())
         }
-        eq("all 19 kinds stored", 19, store.snapshot().size)
+        eq("all 20 kinds stored", 20, store.snapshot().size)
     }
 
     // ----------------------------------------

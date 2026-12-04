@@ -24,6 +24,7 @@ object DisplayText {
         "weather-info" -> weatherInfoTitle(ev.weatherInfo)
         "power-outage" -> powerOutageTitle(ev.powerOutage)
         "telecom-outage" -> telecomOutageTitle(ev.telecomOutage)
+        "road-closure" -> roadClosureTitle(ev.roadClosure)
         else -> {
             val g = ev.generic
             val t = if (g != null && g.title.isNotEmpty()) g.title else kindLabel(ev.kind)
@@ -44,6 +45,7 @@ object DisplayText {
             "weather-info" -> weatherInfoBody(ev.weatherInfo)
             "power-outage" -> powerOutageBody(ev.powerOutage)
             "telecom-outage" -> telecomOutageBody(ev.telecomOutage)
+            "road-closure" -> roadClosureBody(ev.roadClosure)
             else -> genericBody(ev.generic)
         }
         val attr = attributionLine(ev)
@@ -82,6 +84,7 @@ object DisplayText {
         "evacuation" -> "出典: 都道府県防災ポータル｜A.A.S 編集電文"
         "power-outage" -> "出典: " + (ev.powerOutage?.utilityName?.ifEmpty { "電力会社" } ?: "電力会社") + "｜A.A.S 編集電文"
         "telecom-outage" -> "出典: " + (ev.telecomOutage?.carrierName?.ifEmpty { "通信事業者" } ?: "通信事業者") + "｜A.A.S 編集電文"
+        "road-closure" -> "出典: " + (if (ev.roadClosure?.provider == "nexco-east-rss") "NEXCO東日本" else "国土交通省 道路情報提供システム") + "｜A.A.S 編集電文"
         "river", "dam" -> "出典: 国土交通省 川の防災情報｜A.A.S 編集電文"
         "heat" -> "出典: 環境省熱中症予防情報サイトからの提供情報を利用｜A.A.S 編集電文"
         else -> "出典: 気象庁｜A.A.S 編集電文"
@@ -329,10 +332,11 @@ object DisplayText {
     }
 
     // ----------------------------------------
-    // 🌏 地震関連情報 / 🌦️ 気象情報 / 🔌 停電情報 / 📶 通信障害
+    // 🌏 地震関連情報 / 🌦️ 気象情報 / 🔌 停電情報 / 📶 通信障害 / 🛣️ 道路規制情報
     // ----------------------------------------
     // 📝 地震関連情報・気象情報は発表のみの種別なので時刻は「発表」で
-    // 出す。停電情報・通信障害は巡回由来のため出典側の時刻ラベルを使う
+    // 出す。停電情報・通信障害・道路規制情報は巡回由来のため出典側の
+    // 時刻ラベルを使う
 
     fun quakeAdvisoryTitle(a: QuakeAdvisoryPayload?): String {
         if (a == null) return "🌏 地震関連情報"
@@ -450,6 +454,47 @@ object DisplayText {
             sb.append("時点: ").append(t.time).append('\n')
         }
         if (t.sourceUrl.isNotEmpty()) sb.append("出典ページ: ").append(t.sourceUrl)
+        return sb.toString().trim()
+    }
+
+    fun roadClosureTitle(r: RoadClosurePayload?): String {
+        if (r == null) return "🚧 道路規制情報"
+        val place = r.roadName + " " + r.section
+        return if (r.status == "lifted") {
+            "🚧 道路規制情報 解除 " + place
+        } else {
+            "🚧 道路規制情報 " + place
+        }
+    }
+
+    // 📝 欠落・null の項目は行自体を出さない (停電・通信障害と同じ作法)。
+    // 原因は出典の表記 (causeText) を主とし、分類ラベルを併記する。
+    // 時刻は出典の ISO 8601 表記をそのまま使う (開始・解除予定・発表)
+    fun roadClosureBody(r: RoadClosurePayload?): String {
+        if (r == null) return ""
+        val sb = StringBuilder()
+        val lifted = r.status == "lifted"
+        if (lifted) sb.append("この通行止めは解除されました。\n")
+        sb.append("路線: ").append(r.roadName)
+        if (r.routeCode != null) sb.append("（").append(r.routeCode).append("）")
+        if (r.direction != null) sb.append(" ").append(r.direction)
+        sb.append('\n')
+        sb.append("区間: ").append(r.section).append('\n')
+        if (r.prefecture != null) sb.append("都道府県: ").append(r.prefecture).append('\n')
+        if (r.administrator.isNotEmpty()) sb.append("管理者: ").append(r.administrator).append('\n')
+        if (r.causeText.isNotEmpty()) {
+            sb.append("原因: ").append(r.causeText)
+            sb.append("（").append(roadClosureCategoryLabel(r.category)).append("）")
+            sb.append('\n')
+        }
+        sb.append("状態: ").append(roadClosureStatusLabel(r.status)).append('\n')
+        if (r.winter) sb.append("冬期通行規制（冬期通行止め）です\n")
+        if (r.lengthKm != null) sb.append("延長: ").append(trimNum(r.lengthKm)).append("km\n")
+        if (r.startedAt != null) sb.append("開始: ").append(r.startedAt).append('\n')
+        if (r.liftPlannedAt != null) sb.append("解除予定: ").append(r.liftPlannedAt).append('\n')
+        if (r.announcedAt != null) sb.append("発表: ").append(r.announcedAt).append('\n')
+        if (r.note != null) sb.append("備考: ").append(r.note).append('\n')
+        if (r.sourceUrl.isNotEmpty()) sb.append("出典ページ: ").append(r.sourceUrl)
         return sb.toString().trim()
     }
 
